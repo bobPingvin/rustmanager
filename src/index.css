@@ -1,0 +1,159 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --color-obsidian: #09090b;
+  --color-panel: #111114;
+  --color-card: #18181b;
+  --color-hover: #202024;
+  --color-hairline: #27272a;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  background-color: #09090b;
+  color: #f4f4f5;
+  overflow: hidden;
+}
+
+/* В Tauri окно прозрачное, чтобы просвечивал настоящий Windows Acrylic/Mica blur */
+html[data-window-style="liquid-glass"],
+html[data-window-style="liquid-glass"] body,
+html[data-window-style="liquid-glass"] #root {
+  background-color: transparent;
+}
+
+/* В веб-превью показываем мягкий размытый абстрактный фон для демонстрации Liquid Glass */
+html[data-window-style="liquid-glass"][data-runtime="web"] body {
+  background:
+    radial-gradient(62% 58% at 14% 18%, rgba(56, 189, 248, 0.24) 0%, transparent 65%),
+    radial-gradient(55% 60% at 86% 24%, rgba(99, 102, 241, 0.24) 0%, transparent 68%),
+    radial-gradient(52% 54% at 62% 88%, rgba(20, 184, 166, 0.2) 0%, transparent 65%),
+    radial-gradient(45% 48% at 22% 84%, rgba(148, 163, 184, 0.16) 0%, transparent 65%),
+    linear-gradient(135deg, #0b101b 0%, #101322 45%, #0c161d 100%);
+}
+
+/* Мягкие полупрозрачные поверхности Liquid Glass.
+   ВАЖНО: в Tauri размытие заднего фона выполняет нативно Windows DWM Acrylic/Mica.
+   Множественный CSS backdrop-filter поверх прозрачного окна сильно тормозит WebView2 при перетаскивании. */
+html[data-window-style="liquid-glass"] main {
+  background-color: rgba(10, 12, 18, 0.28) !important;
+}
+
+html[data-window-style="liquid-glass"] aside {
+  background-color: rgba(16, 18, 25, 0.5) !important;
+  border-color: rgba(255, 255, 255, 0.09) !important;
+}
+
+html[data-window-style="liquid-glass"][data-runtime="web"] aside {
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+}
+
+html[data-window-style="liquid-glass"] [class*="bg-[#111114]"] {
+  background-color: rgba(18, 20, 28, 0.5) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+html[data-window-style="liquid-glass"] [class*="bg-[#18181b]"] {
+  background-color: rgba(28, 31, 42, 0.48) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+html[data-window-style="liquid-glass"] [class*="bg-[#141418]"] {
+  background-color: rgba(20, 22, 30, 0.72) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+html[data-window-style="liquid-glass"][data-runtime="web"] .inspector-enter {
+  backdrop-filter: blur(20px) saturate(145%);
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
+}
+
+html[data-window-style="liquid-glass"] [class*="bg-[#09090b]"] {
+  background-color: rgba(8, 10, 16, 0.34) !important;
+}
+
+html[data-window-style="liquid-glass"] div.rm-shell {
+  background-color: transparent !important;
+}
+
+html[data-window-style="liquid-glass"] [class*="bg-[#202024]"] {
+  background-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+html[data-window-style="liquid-glass"] [class*="border-zinc-800"] {
+  border-color: rgba(255, 255, 255, 0.09) !important;
+}
+
+html[data-window-style="liquid-glass"] [class*="divide-zinc-800"] > :not(:first-child) {
+  border-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+html[data-window-style="liquid-glass"] [class*="border-zinc-700"] {
+  border-color: rgba(255, 255, 255, 0.13) !important;
+}
+
+html[data-window-style="liquid-glass"] thead {
+  background-color: rgba(24, 27, 36, 0.78) !important;
+}
+
+.rm-scroll-contain {
+  contain: layout style;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp compact scrollbars for dense desktop utility feel */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(113, 113, 122, 0.35);
+  border-radius: 4px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(161, 161, 170, 0.5);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+@keyframes slideInRight {
+  from {
+    transform: translateX(16px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.inspector-enter {
+  animation: slideInRight 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inspector-enter {
+    animation: none;
+  }
+}

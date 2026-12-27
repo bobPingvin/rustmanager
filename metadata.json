@@ -1,0 +1,6 @@
+{
+  "name": "Rust Manager",
+  "description": "Профессиональный диспетчер задач и анализатор безопасности процессов для Windows на базе Tauri v2 и Rust.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
