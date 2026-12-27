@@ -1196,6 +1196,64 @@ mod win_impl {
 
         Ok(get_task_manager_status_raw())
     }
+
+    #[allow(dead_code)]
+    pub fn try_relaunch_elevated() -> bool {
+        if is_elevated() {
+            return false;
+        }
+        if std::env::args().any(|a| a == "--no-elevate") {
+            return false;
+        }
+
+        let Ok(exe_path) = std::env::current_exe() else {
+            return false;
+        };
+        let exe_wide: Vec<u16> = exe_path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let verb_wide: Vec<u16> = OsStr::new("runas")
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let params_wide: Vec<u16> = OsStr::new("--no-elevate")
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let dir_wide: Option<Vec<u16>> = exe_path.parent().map(|p| {
+            p.as_os_str()
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect()
+        });
+
+        #[link(name = "shell32")]
+        extern "system" {
+            fn ShellExecuteW(
+                hwnd: *mut core::ffi::c_void,
+                lp_operation: *const u16,
+                lp_file: *const u16,
+                lp_parameters: *const u16,
+                lp_directory: *const u16,
+                n_show_cmd: i32,
+            ) -> isize;
+        }
+
+        const SW_SHOWNORMAL: i32 = 1;
+        let res = unsafe {
+            ShellExecuteW(
+                null_mut(),
+                verb_wide.as_ptr(),
+                exe_wide.as_ptr(),
+                params_wide.as_ptr(),
+                dir_wide.as_ref().map_or(null(), |v| v.as_ptr()),
+                SW_SHOWNORMAL,
+            )
+        };
+        res > 32
+    }
 }
 
 pub fn get_all_sockets_raw() -> Vec<(String, String, u16, String, u16, String, u32, bool, bool)> {
@@ -1344,5 +1402,16 @@ pub fn restore_default_task_manager_raw() -> Result<TaskManagerStatus, String> {
     #[cfg(not(target_os = "windows"))]
     {
         Err("Восстановление системного диспетчера задач доступно только на Windows".to_string())
+    }
+}
+
+pub fn try_relaunch_elevated() -> bool {
+    #[cfg(all(target_os = "windows", not(debug_assertions)))]
+    {
+        win_impl::try_relaunch_elevated()
+    }
+    #[cfg(not(all(target_os = "windows", not(debug_assertions))))]
+    {
+        false
     }
 }

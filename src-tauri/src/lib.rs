@@ -1073,6 +1073,10 @@ fn show_and_navigate(app: &tauri::AppHandle, tab: Option<&str>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if win_probe::try_relaunch_elevated() {
+        return;
+    }
+
     let mut sys = System::new_with_specifics(
         RefreshKind::nothing()
             .with_cpu(sysinfo::CpuRefreshKind::everything())
