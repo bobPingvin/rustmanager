@@ -1,17 +1,25 @@
 import { useMemo, useState } from 'react';
 import {
+  Activity,
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  CheckCircle2,
   Copy,
   Eye,
   Info,
   RefreshCw,
+  Router,
   Search,
   ShieldAlert,
+  Wifi,
+  WifiOff,
   XCircle,
 } from 'lucide-react';
 import {
+  NetworkDiagnostics,
+  NetworkHealthStatus,
   NetworkHistoryPoint,
   NetworkSnapshot,
   NetworkSocket,
@@ -23,7 +31,7 @@ import { SvgLineChart } from './SvgLineChart';
 import { ThreatIcon } from './ThreatIcon';
 import { ProcessIcon } from './ProcessIcon';
 
-type NetworkViewMode = 'sockets' | 'processes';
+type NetworkViewMode = 'sockets' | 'processes' | 'diagnostics';
 type SocketFilter = 'all' | 'external' | 'established' | 'listen' | 'udp' | 'suspicious';
 type SocketSortField = 'processName' | 'pid' | 'protocol' | 'localPort' | 'remoteIp' | 'state';
 type ProcessSortField = 'processName' | 'pid' | 'tcpCount' | 'udpCount' | 'externalCount' | 'traffic';
@@ -31,10 +39,13 @@ type ProcessSortField = 'processName' | 'pid' | 'tcpCount' | 'udpCount' | 'exter
 interface NetworkViewProps {
   snapshot: NetworkSnapshot | null;
   history: NetworkHistoryPoint[];
+  diagnostics: NetworkDiagnostics | null;
+  diagLoading: boolean;
   processes: ProcessInfo[];
   iconMap: Record<string, string | null>;
   loading: boolean;
   onRefresh: () => void;
+  onRunDiagnostics: () => void;
   onInspectProcess: (pid: number) => void;
   onKillProcess: (proc: ProcessInfo) => void;
   onCopyText: (label: string, value: string) => void;
@@ -50,13 +61,69 @@ const STATE_CLASS: Record<string, string> = {
   BOUND: 'text-zinc-400',
 };
 
+const HEALTH_META: Record<
+  NetworkHealthStatus,
+  { label: string; textClass: string; borderClass: string; bgClass: string }
+> = {
+  healthy: {
+    label: 'Сеть в норме',
+    textClass: 'text-emerald-400',
+    borderClass: 'border-zinc-800',
+    bgClass: 'bg-[#111114]',
+  },
+  degraded: {
+    label: 'Частичный доступ',
+    textClass: 'text-amber-400',
+    borderClass: 'border-amber-800/70',
+    bgClass: 'bg-amber-950/20',
+  },
+  dns_failure: {
+    label: 'Сбой DNS',
+    textClass: 'text-amber-400',
+    borderClass: 'border-amber-800/70',
+    bgClass: 'bg-amber-950/20',
+  },
+  isp_outage: {
+    label: 'Обрыв у провайдера',
+    textClass: 'text-red-400',
+    borderClass: 'border-red-800/70',
+    bgClass: 'bg-red-950/25',
+  },
+  router_unreachable: {
+    label: 'Роутер не отвечает',
+    textClass: 'text-red-400',
+    borderClass: 'border-red-800/70',
+    bgClass: 'bg-red-950/25',
+  },
+  adapter_disconnected: {
+    label: 'Нет связи с роутером',
+    textClass: 'text-red-400',
+    borderClass: 'border-red-800/70',
+    bgClass: 'bg-red-950/25',
+  },
+};
+
+function formatDurationSec(sec: number | null): string {
+  if (sec === null) return '—';
+  if (sec < 60) return `${sec} с`;
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  if (m < 60) return s > 0 ? `${m} м ${s} с` : `${m} м`;
+  const h = Math.floor(m / 60);
+  const remM = m % 60;
+  return `${h} ч ${remM} м`;
+}
+
 export function NetworkView({
   snapshot,
   history,
+  diagnostics,
+  diagLoading,
   processes,
   iconMap,
   loading,
   onRefresh,
+  onRunDiagnostics,
   onInspectProcess,
   onKillProcess,
   onCopyText,
@@ -165,12 +232,34 @@ export function NetworkView({
           const ta = (a.rxKbS ?? 0) + (a.txKbS ?? 0);
           const tb = (b.rxKbS ?? 0) + (b.txKbS ?? 0);
           if (ta !== tb) return (ta - tb) * mult;
-          return (a.externalCount + a.tcpCount + a.udpCount - (b.externalCount + b.tcpCount + b.udpCount)) * mult;
+          return (
+            (a.externalCount + a.tcpCount + a.udpCount - (b.externalCount + b.tcpCount + b.udpCount)) *
+            mult
+          );
         }
       }
     });
     return list;
   }, [snapshot, search, procSort]);
+
+  const filteredIncidents = useMemo(() => {
+    if (!diagnostics) return [];
+    const q = search.trim().toLowerCase();
+    if (!q) return diagnostics.incidents;
+    return diagnostics.incidents.filter(
+      (inc) =>
+        inc.title.toLowerCase().includes(q) ||
+        inc.detail.toLowerCase().includes(q) ||
+        inc.source.toLowerCase().includes(q)
+    );
+  }, [diagnostics, search]);
+
+  const dangerIncidentsCount = useMemo(
+    () =>
+      diagnostics?.incidents.filter((i) => i.severity === 'danger' || i.severity === 'warning')
+        .length ?? 0,
+    [diagnostics]
+  );
 
   const toggleSocketSort = (field: SocketSortField) => {
     setSocketSort((prev) =>
@@ -208,28 +297,152 @@ export function NetworkView({
     );
   }
 
+  const healthMeta = diagnostics ? HEALTH_META[diagnostics.overallStatus] : null;
+  const isOutage = diagnostics && diagnostics.overallStatus !== 'healthy';
+
   return (
     <div className="h-full overflow-y-auto flex flex-col">
-      {/* Top Section: Header + KPI + Chart */}
+      {/* Top Section: Header + KPI + Connection Health + Chart */}
       <div className="p-3 @lg:p-4 pb-3 border-b border-zinc-800/80 space-y-3 shrink-0">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <h1 className="text-base font-semibold text-zinc-100">Сетевые подключения</h1>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              <h1 className="text-base font-semibold text-zinc-100">Сетевые подключения</h1>
+              {diagnostics && healthMeta && (
+                <span
+                  className={`inline-flex items-center gap-1.5 text-xs font-medium ${healthMeta.textClass}`}
+                >
+                  {isOutage ? (
+                    <WifiOff size={13} className="shrink-0" />
+                  ) : (
+                    <CheckCircle2 size={13} className="shrink-0" />
+                  )}
+                  <span>{healthMeta.label}</span>
+                </span>
+              )}
+            </div>
             <p className="text-xs text-zinc-400 font-mono tabular-nums mt-0.5 break-words">
-              Всего принято: {formatTrafficMb(snapshot.totalRxMb)} · Отправлено:{' '}
+              Принято: {formatTrafficMb(snapshot.totalRxMb)} · Отправлено:{' '}
               {formatTrafficMb(snapshot.totalTxMb)} · Адаптеров: {snapshot.interfaces.length}
+              {diagnostics?.wifi?.ssid ? (
+                <>
+                  {' '}
+                  · Wi-Fi: {diagnostics.wifi.ssid}
+                  {diagnostics.wifi.band ? ` (${diagnostics.wifi.band})` : ''}
+                </>
+              ) : diagnostics?.connectionType &&
+                diagnostics.connectionType !== 'Нет активного подключения' ? (
+                <>
+                  {' '}
+                  · {diagnostics.connectionType}
+                  {diagnostics.gatewayIp ? ` (${diagnostics.gatewayIp})` : ''}
+                </>
+              ) : null}
+              {diagnostics?.vpnActive && diagnostics.vpnName && (
+                <> · VPN: {diagnostics.vpnName}</>
+              )}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={loading}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-[#18181b] border border-zinc-800 text-zinc-300 hover:bg-[#202024] hover:text-zinc-100 transition-colors cursor-pointer disabled:opacity-50 shrink-0"
-          >
-            <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
-            <span>Обновить</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onRunDiagnostics}
+              disabled={diagLoading}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-[#18181b] border border-zinc-800 text-zinc-300 hover:bg-[#202024] hover:text-zinc-100 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              title="Проверить шлюз, внешний IP, DNS и журнал событий Windows"
+            >
+              <Activity size={12} className={diagLoading ? 'animate-pulse text-sky-400' : ''} />
+              <span>Проверить канал</span>
+            </button>
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={loading}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-[#18181b] border border-zinc-800 text-zinc-300 hover:bg-[#202024] hover:text-zinc-100 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
+              <span>Обновить</span>
+            </button>
+          </div>
         </div>
+
+        {/* Live 4-Hop Path Monitor + Outage Diagnosis */}
+        {diagnostics && (
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 @lg:grid-cols-2 @4xl:grid-cols-4 gap-2">
+              {diagnostics.hops.map((hop, idx) => (
+                <div
+                  key={hop.id}
+                  className={`rounded-md border px-3 py-2 min-w-0 ${
+                    hop.ok
+                      ? 'bg-[#111114] border-zinc-800'
+                      : 'bg-red-950/20 border-red-800/70'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-zinc-400 truncate">
+                      {idx + 1}. {hop.label}
+                    </span>
+                    <span
+                      className={`font-mono tabular-nums shrink-0 inline-flex items-center gap-1 ${
+                        hop.ok ? 'text-emerald-400' : 'text-red-400'
+                      }`}
+                    >
+                      {hop.ok ? (
+                        <CheckCircle2 size={11} className="shrink-0" />
+                      ) : (
+                        <XCircle size={11} className="shrink-0" />
+                      )}
+                      {hop.ok
+                        ? hop.latencyMs !== null
+                          ? `${hop.latencyMs} мс`
+                          : 'OK'
+                        : 'Обрыв'}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-xs font-mono text-zinc-100 truncate" title={hop.target}>
+                    {hop.target}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-zinc-400 truncate" title={hop.detail}>
+                    {hop.detail}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {isOutage && healthMeta && (
+              <div
+                className={`rounded-md border ${healthMeta.borderClass} ${healthMeta.bgClass} px-3.5 py-2.5 flex flex-col @2xl:flex-row @2xl:items-center justify-between gap-3`}
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <AlertTriangle size={15} className={`${healthMeta.textClass} shrink-0 mt-0.5`} />
+                  <div className="min-w-0 space-y-1">
+                    <div className="text-xs font-semibold text-zinc-100">
+                      {diagnostics.diagnosisTitle}
+                    </div>
+                    <div className="text-xs text-zinc-300 leading-relaxed">
+                      {diagnostics.diagnosisSummary}
+                    </div>
+                    {diagnostics.probableCauses[0] && (
+                      <div className="text-[11px] text-zinc-400 leading-relaxed">
+                        {diagnostics.probableCauses[0]}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                {mode !== 'diagnostics' && (
+                  <button
+                    type="button"
+                    onClick={() => setMode('diagnostics')}
+                    className="self-start @2xl:self-center px-3 py-1.5 rounded-md text-xs font-medium bg-[#18181b] border border-zinc-700 text-zinc-100 hover:bg-[#202024] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Причины и журнал сбоев
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* KPI Strip */}
         <div className="grid grid-cols-2 @2xl:grid-cols-3 @4xl:grid-cols-5 gap-2.5">
@@ -333,7 +546,7 @@ export function NetworkView({
         {/* Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center bg-[#18181b] border border-zinc-800 rounded-md p-0.5">
+            <div className="flex flex-wrap items-center bg-[#18181b] border border-zinc-800 rounded-md p-0.5">
               <button
                 type="button"
                 onClick={() => setMode('sockets')}
@@ -355,6 +568,20 @@ export function NetworkView({
                 }`}
               >
                 По процессам ({snapshot.perProcess.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('diagnostics')}
+                className={`px-2.5 py-1 rounded text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  mode === 'diagnostics'
+                    ? 'bg-[#202024] text-zinc-100 border border-zinc-700/70'
+                    : isOutage
+                      ? 'text-red-300 border border-transparent hover:text-red-200'
+                      : 'text-zinc-400 border border-transparent hover:text-zinc-200'
+                }`}
+              >
+                Диагностика и сбои
+                {dangerIncidentsCount > 0 ? ` (${dangerIncidentsCount})` : ''}
               </button>
             </div>
 
@@ -398,7 +625,11 @@ export function NetworkView({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Поиск IP, порт, процесс, PID..."
+              placeholder={
+                mode === 'diagnostics'
+                  ? 'Фильтр по событиям и причинам...'
+                  : 'Поиск IP, порт, процесс, PID...'
+              }
               className="w-full pl-8 pr-3 py-1.5 bg-[#18181b] border border-zinc-800 rounded-md text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-sky-500/60"
             />
           </div>
@@ -416,7 +647,7 @@ export function NetworkView({
         )}
       </div>
 
-      {/* Dense Data Table */}
+      {/* Main Content Area */}
       <div className="flex-1 min-h-[260px] overflow-auto rm-scroll-contain">
         {mode === 'sockets' ? (
           <table className="w-full min-w-[700px] border-collapse text-left text-xs">
@@ -616,7 +847,7 @@ export function NetworkView({
               )}
             </tbody>
           </table>
-        ) : (
+        ) : mode === 'processes' ? (
           <table className="w-full min-w-[680px] border-collapse text-left text-xs">
             <thead className="sticky top-0 z-10 bg-[#141418] border-b border-zinc-800 text-[11px] text-zinc-400 select-none">
               <tr>
@@ -792,6 +1023,292 @@ export function NetworkView({
               )}
             </tbody>
           </table>
+        ) : !diagnostics ? (
+          <div className="py-12 text-center text-xs text-zinc-500 font-mono">
+            Запуск проверки канала, роутера, DNS и системного журнала Windows...
+          </div>
+        ) : (
+          <div className="p-3 @lg:p-4 space-y-4">
+            {/* Diagnosis Summary & Wi-Fi Link Metrics */}
+            <div className="grid grid-cols-1 @4xl:grid-cols-2 gap-3">
+              {/* Left: Diagnosis & Causes */}
+              <div className="bg-[#111114] border border-zinc-800 rounded-md p-3.5 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-zinc-400">
+                      Заключение по каналу · {diagnostics.connectionType}
+                    </div>
+                    <h2 className="mt-0.5 text-sm font-semibold text-zinc-100">
+                      {diagnostics.diagnosisTitle}
+                    </h2>
+                  </div>
+                  <Router size={16} className="text-zinc-500 shrink-0 mt-0.5" />
+                </div>
+
+                <p className="text-xs text-zinc-300 leading-relaxed">
+                  {diagnostics.diagnosisSummary}
+                </p>
+
+                {diagnostics.probableCauses.length > 0 && (
+                  <div className="pt-2 border-t border-zinc-800/80 space-y-1.5">
+                    <div className="text-[11px] font-medium text-zinc-400">
+                      На что указывают данные
+                    </div>
+                    <ul className="space-y-1 text-xs text-zinc-300 list-disc pl-4">
+                      {diagnostics.probableCauses.map((c, idx) => (
+                        <li key={idx} className="leading-relaxed">
+                          {c}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {diagnostics.recommendations.length > 0 && (
+                  <div className="pt-2 border-t border-zinc-800/80 space-y-1.5">
+                    <div className="text-[11px] font-medium text-zinc-400">Что проверить</div>
+                    <ul className="space-y-1 text-xs text-zinc-300 list-disc pl-4">
+                      {diagnostics.recommendations.map((r, idx) => (
+                        <li key={idx} className="leading-relaxed">
+                          {r}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <div className="pt-2 border-t border-zinc-800/80 text-[11px] text-zinc-500 leading-relaxed">
+                  {diagnostics.wifi ? (
+                    <>
+                      Если роутер полностью отключается по питанию или перегревается, компьютер
+                      видит исчезновение сети из эфира — точную причину (питание или нагрев)
+                      подскажут индикаторы на самом роутере и записи{' '}
+                      <span className="font-mono text-zinc-400">WLAN 8003</span> ниже.
+                    </>
+                  ) : (
+                    <>
+                      При обрыве проводного линка проверьте индикаторы питания/LAN на роутере и
+                      записи <span className="font-mono text-zinc-400">Event 27 / 4202</span>{' '}
+                      (физический линк) или <span className="font-mono text-zinc-400">DHCP 1001</span>{' '}
+                      в журнале ниже.
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Right: Wi-Fi Radio or Ethernet & VPN Telemetry */}
+              <div className="bg-[#111114] border border-zinc-800 rounded-md p-3.5 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-zinc-400">
+                      {diagnostics.wifi
+                        ? 'Радиоэфир и параметры подключения'
+                        : 'Параметры физического подключения'}
+                    </div>
+                    <div className="mt-0.5 text-sm font-semibold text-zinc-100 truncate">
+                      {diagnostics.adapterName ?? 'Сетевой адаптер не определён'}
+                    </div>
+                  </div>
+                  {diagnostics.wifi ? (
+                    <Wifi size={16} className="text-sky-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <Router size={16} className="text-sky-400 shrink-0 mt-0.5" />
+                  )}
+                </div>
+
+                {diagnostics.wifi ? (
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                    <div>
+                      <div className="text-[11px] text-zinc-500">Состояние Wi-Fi</div>
+                      <div className="font-mono text-zinc-200">{diagnostics.wifi.state}</div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-zinc-500">Сеть (SSID)</div>
+                      <div className="font-mono text-zinc-200 truncate">
+                        {diagnostics.wifi.ssid ?? '—'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-zinc-500">Диапазон и канал</div>
+                      <div className="font-mono tabular-nums text-zinc-200">
+                        {diagnostics.wifi.band ?? '—'}
+                        {diagnostics.wifi.channel ? ` · канал ${diagnostics.wifi.channel}` : ''}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-zinc-500">Сигнал / RSSI</div>
+                      <div
+                        className={`font-mono tabular-nums ${
+                          (diagnostics.wifi.rssiDbm ?? -60) < -75
+                            ? 'text-amber-400'
+                            : 'text-emerald-400'
+                        }`}
+                      >
+                        {diagnostics.wifi.signalPct !== null
+                          ? `${diagnostics.wifi.signalPct}%`
+                          : '—'}
+                        {diagnostics.wifi.rssiDbm !== null
+                          ? ` (${diagnostics.wifi.rssiDbm} dBm)`
+                          : ''}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-zinc-500">Стандарт и скорость линка</div>
+                      <div className="font-mono tabular-nums text-zinc-200 truncate">
+                        {diagnostics.wifi.phyStandard ?? '—'}
+                        {diagnostics.wifi.rxRateMbps
+                          ? ` · ${diagnostics.wifi.rxRateMbps}/${diagnostics.wifi.txRateMbps ?? diagnostics.wifi.rxRateMbps} Мбит/с`
+                          : ''}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-zinc-500">BSSID роутера (MAC)</div>
+                      <div className="font-mono tabular-nums text-zinc-300">
+                        {diagnostics.wifi.bssid ?? '—'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-zinc-500">Сетей видно в эфире</div>
+                      <div className="font-mono tabular-nums text-zinc-200">
+                        {diagnostics.wifi.nearbyNetworks}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-zinc-500">Ваша сеть в эфире</div>
+                      <div
+                        className={`font-mono ${
+                          diagnostics.wifi.targetSsidVisible === false
+                            ? 'text-red-400'
+                            : 'text-emerald-400'
+                        }`}
+                      >
+                        {diagnostics.wifi.targetSsidVisible === null
+                          ? '—'
+                          : diagnostics.wifi.targetSsidVisible
+                            ? 'Обнаружена'
+                            : 'Пропала из эфира'}
+                      </div>
+                    </div>
+                    {diagnostics.vpnActive && (
+                      <div className="col-span-2 pt-1 border-t border-zinc-800/70">
+                        <div className="text-[11px] text-zinc-500">Активный VPN / туннель</div>
+                        <div className="font-mono text-sky-400 truncate">
+                          {diagnostics.vpnName ?? 'Активен'}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                    <div>
+                      <div className="text-[11px] text-zinc-500">Тип подключения</div>
+                      <div className="font-mono text-zinc-200">{diagnostics.connectionType}</div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-zinc-500">Роутер (шлюз по умолчанию)</div>
+                      <div className="font-mono tabular-nums text-zinc-200">
+                        {diagnostics.gatewayIp ?? 'Не назначен'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-zinc-500">Скорость линии</div>
+                      <div className="font-mono tabular-nums text-zinc-200">
+                        {diagnostics.linkSpeedMbps !== null
+                          ? diagnostics.linkSpeedMbps >= 1000 &&
+                            diagnostics.linkSpeedMbps % 1000 === 0
+                            ? `${diagnostics.linkSpeedMbps / 1000} Гбит/с (${diagnostics.linkSpeedMbps} Мбит/с)`
+                            : `${diagnostics.linkSpeedMbps} Мбит/с`
+                          : '—'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-zinc-500">VPN / туннель</div>
+                      <div
+                        className={`font-mono truncate ${
+                          diagnostics.vpnActive ? 'text-sky-400' : 'text-zinc-400'
+                        }`}
+                        title={diagnostics.vpnName ?? undefined}
+                      >
+                        {diagnostics.vpnActive ? (diagnostics.vpnName ?? 'Активен') : 'Не активен'}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Session Outages + Windows Event Log Table */}
+            <div className="bg-[#111114] border border-zinc-800 rounded-md overflow-hidden">
+              <div className="px-3.5 py-2.5 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-medium text-zinc-200">
+                  История сбоев и журнал Windows (WLAN-AutoConfig, DHCP, NDIS, питание за 24 ч)
+                </div>
+                <span className="text-[11px] font-mono tabular-nums text-zinc-500">
+                  Записей: {filteredIncidents.length}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[680px] border-collapse text-left text-xs">
+                  <thead className="bg-[#141418] border-b border-zinc-800 text-[11px] text-zinc-400">
+                    <tr>
+                      <th className="py-2 pl-3.5 pr-2 font-medium whitespace-nowrap">Время</th>
+                      <th className="py-2 px-2 font-medium whitespace-nowrap">Источник</th>
+                      <th className="py-2 px-2 font-medium whitespace-nowrap">Длительность</th>
+                      <th className="py-2 pl-2 pr-3.5 font-medium">Событие и причина</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-800/60">
+                    {filteredIncidents.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="py-8 text-center text-xs text-zinc-500">
+                          За последние 24 часа критических обрывов в журнале Windows не зафиксировано
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredIncidents.map((inc) => (
+                        <tr
+                          key={inc.id}
+                          className={
+                            inc.severity === 'danger'
+                              ? 'bg-red-950/15'
+                              : inc.severity === 'warning'
+                                ? 'bg-amber-950/10'
+                                : 'hover:bg-[#18181b]/70'
+                          }
+                        >
+                          <td className="py-2 pl-3.5 pr-2 font-mono tabular-nums text-zinc-400 whitespace-nowrap align-top">
+                            {inc.timeLabel}
+                          </td>
+                          <td className="py-2 px-2 font-mono text-[11px] text-zinc-300 whitespace-nowrap align-top">
+                            {inc.source}
+                          </td>
+                          <td className="py-2 px-2 font-mono tabular-nums text-zinc-400 whitespace-nowrap align-top">
+                            {formatDurationSec(inc.durationSec)}
+                          </td>
+                          <td className="py-2 pl-2 pr-3.5 align-top">
+                            <div
+                              className={`font-medium ${
+                                inc.severity === 'danger'
+                                  ? 'text-red-300'
+                                  : inc.severity === 'warning'
+                                    ? 'text-amber-300'
+                                    : 'text-zinc-200'
+                              }`}
+                            >
+                              {inc.title}
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-zinc-400 leading-relaxed">
+                              {inc.detail}
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </div>

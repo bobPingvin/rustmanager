@@ -152,6 +152,70 @@ export interface NetworkHistoryPoint {
   txKbS: number;
 }
 
+export type NetworkHealthStatus =
+  | 'healthy'
+  | 'degraded'
+  | 'router_unreachable'
+  | 'isp_outage'
+  | 'dns_failure'
+  | 'adapter_disconnected';
+
+export interface ProbeHopStatus {
+  id: string;
+  label: string;
+  target: string;
+  ok: boolean;
+  latencyMs: number | null;
+  detail: string;
+}
+
+export interface WifiLinkInfo {
+  interfaceName: string;
+  state: string;
+  radioOn: boolean;
+  ssid: string | null;
+  bssid: string | null;
+  phyStandard: string | null;
+  band: string | null;
+  channel: number | null;
+  signalPct: number | null;
+  rssiDbm: number | null;
+  rxRateMbps: number | null;
+  txRateMbps: number | null;
+  nearbyNetworks: number;
+  targetSsidVisible: boolean | null;
+}
+
+export interface NetworkIncident {
+  id: string;
+  timestamp: number;
+  timeLabel: string;
+  source: string;
+  severity: 'info' | 'warning' | 'danger' | string;
+  title: string;
+  detail: string;
+  durationSec: number | null;
+}
+
+export interface NetworkDiagnostics {
+  checkedAt: number;
+  overallStatus: NetworkHealthStatus;
+  diagnosisTitle: string;
+  diagnosisSummary: string;
+  probableCauses: string[];
+  recommendations: string[];
+  connectionType: string;
+  adapterName: string | null;
+  linkSpeedMbps: number | null;
+  gatewayIp: string | null;
+  vpnActive: boolean;
+  vpnName: string | null;
+  wifi: WifiLinkInfo | null;
+  hops: ProbeHopStatus[];
+  incidents: NetworkIncident[];
+  eventLogSupported: boolean;
+}
+
 export interface GpuProcessUsage {
   pid: number;
   processName: string;

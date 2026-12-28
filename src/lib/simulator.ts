@@ -6,6 +6,7 @@ import {
   GpuHistoryPoint,
   GpuProcessUsage,
   GpuSnapshot,
+  NetworkDiagnostics,
   NetworkHistoryPoint,
   NetworkSnapshot,
   NetworkSocket,
@@ -1641,6 +1642,105 @@ class SystemSimulator {
       durationMs: 142,
       entries,
       largestFiles,
+    };
+  }
+
+  sampleNetworkDiagnostics(): NetworkDiagnostics {
+    const t = Math.floor(Date.now() / 1000);
+    const signal = 84 + Math.round(Math.sin(t * 0.25) * 6);
+    const rssi = -58 + Math.round((signal - 84) * 0.6);
+    const gwMs = 1 + (t % 3 === 0 ? 1 : 0);
+    const inetMs = 13 + (t % 5);
+    const dnsMs = 16 + (t % 7);
+    const now = Date.now();
+
+    return {
+      checkedAt: now,
+      overallStatus: 'healthy',
+      diagnosisTitle: 'Соединение стабильно',
+      diagnosisSummary: 'Адаптер, роутер, внешний канал и DNS отвечают в штатном режиме.',
+      probableCauses: [],
+      recommendations: [],
+      connectionType: 'Wi-Fi',
+      adapterName: 'Intel(R) Wi-Fi 6 AX201 160MHz',
+      linkSpeedMbps: 866,
+      gatewayIp: '192.168.1.1',
+      vpnActive: false,
+      vpnName: null,
+      wifi: {
+        interfaceName: 'Intel(R) Wi-Fi 6 AX201 160MHz',
+        state: 'Подключён',
+        radioOn: true,
+        ssid: 'HomeNet_5G',
+        bssid: 'A4:2B:B0:4E:19:C2',
+        phyStandard: 'Wi-Fi 6 (802.11ax)',
+        band: '5 ГГц',
+        channel: 44,
+        signalPct: signal,
+        rssiDbm: rssi,
+        rxRateMbps: 866,
+        txRateMbps: 720,
+        nearbyNetworks: 7,
+        targetSsidVisible: true,
+      },
+      hops: [
+        {
+          id: 'adapter',
+          label: 'Wi-Fi адаптер',
+          target: 'HomeNet_5G',
+          ok: true,
+          latencyMs: null,
+          detail: `5 ГГц · ${signal}% (${rssi} dBm)`,
+        },
+        {
+          id: 'gateway',
+          label: 'Роутер (шлюз)',
+          target: '192.168.1.1',
+          ok: true,
+          latencyMs: gwMs,
+          detail: `Отвечает за ${gwMs} мс`,
+        },
+        {
+          id: 'internet',
+          label: 'Внешняя сеть (IP)',
+          target: '77.88.8.8 / 1.1.1.1',
+          ok: true,
+          latencyMs: inetMs,
+          detail: `РФ ${inetMs} мс · Мир ${inetMs + 11} мс`,
+        },
+        {
+          id: 'dns',
+          label: 'DNS-резолвинг',
+          target: 'ya.ru',
+          ok: true,
+          latencyMs: dnsMs,
+          detail: `Резолвится без кэша за ${dnsMs} мс`,
+        },
+      ],
+      incidents: [
+        {
+          id: 'demo-ev-1',
+          timestamp: now - 42 * 60 * 1000,
+          timeLabel: 'Сегодня',
+          source: 'WLAN 8001',
+          severity: 'info',
+          title: 'Подключено к HomeNet_5G',
+          detail: 'Соединение Wi-Fi успешно установлено',
+          durationSec: null,
+        },
+        {
+          id: 'demo-ev-2',
+          timestamp: now - 43 * 60 * 1000,
+          timeLabel: 'Сегодня',
+          source: 'WLAN 8003',
+          severity: 'danger',
+          title: 'Обрыв Wi-Fi (HomeNet_5G)',
+          detail:
+            'Сеть пропала из эфира — роутер выключился, перезагрузился или потерян радиосигнал',
+          durationSec: 48,
+        },
+      ],
+      eventLogSupported: true,
     };
   }
 }

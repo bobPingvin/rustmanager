@@ -3,6 +3,7 @@ mod disk_probe;
 mod gpu_probe;
 mod icon_probe;
 mod models;
+mod net_diag;
 mod win_probe;
 
 use analyzer::{analyze_persistence, analyze_static, combine_threat_signals, StaticAnalysis, CRITICAL_SYSTEM_NAMES};
@@ -13,10 +14,11 @@ use disk_probe::{
 use gpu_probe::collect_gpu_snapshot;
 use icon_probe::extract_icon_data_url;
 use models::{
-    DiskScanResult, DiskSnapshot, GpuSnapshot, NetworkInterfaceStat, NetworkSnapshot,
-    NetworkSocket, PersistenceEntry, ProcessInfo, ProcessNetworkSummary, SignatureStatus,
-    SystemStats, TaskManagerStatus, ThreatLevel,
+    DiskScanResult, DiskSnapshot, GpuSnapshot, NetworkDiagnostics, NetworkInterfaceStat,
+    NetworkSnapshot, NetworkSocket, PersistenceEntry, ProcessInfo, ProcessNetworkSummary,
+    SignatureStatus, SystemStats, TaskManagerStatus, ThreatLevel,
 };
+use net_diag::{collect_network_diagnostics, NetworkDiagState};
 use std::collections::{HashMap, HashSet, VecDeque};
 #[cfg(not(target_os = "windows"))]
 use std::process::Command;
@@ -51,6 +53,7 @@ pub struct AppState {
     sig_queued: Arc<Mutex<HashSet<String>>>,
     static_cache: Arc<Mutex<HashMap<u32, CachedStaticKey>>>,
     icon_cache: Arc<Mutex<HashMap<String, Option<String>>>>,
+    net_diag: Arc<Mutex<NetworkDiagState>>,
     os_name: String,
     host_name: String,
     is_elevated: bool,
@@ -976,6 +979,22 @@ async fn get_network_snapshot(state: State<'_, AppState>) -> Result<NetworkSnaps
 }
 
 #[tauri::command]
+async fn get_network_diagnostics(
+    state: State<'_, AppState>,
+    include_event_log: bool,
+) -> Result<NetworkDiagnostics, String> {
+    let diag_arc = Arc::clone(&state.net_diag);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = diag_arc
+            .lock()
+            .map_err(|_| "Не удалось получить блокировку диагностики сети".to_string())?;
+        Ok(collect_network_diagnostics(&mut guard, include_event_log))
+    })
+    .await
+    .map_err(|e| format!("Ошибка фоновой диагностики сети: {}", e))?
+}
+
+#[tauri::command]
 async fn get_gpu_stats() -> Result<GpuSnapshot, String> {
     tauri::async_runtime::spawn_blocking(collect_gpu_snapshot)
         .await
@@ -1129,6 +1148,7 @@ pub fn run() {
             sig_queued,
             static_cache: Arc::new(Mutex::new(HashMap::new())),
             icon_cache: Arc::new(Mutex::new(HashMap::new())),
+            net_diag: Arc::new(Mutex::new(NetworkDiagState::new())),
             os_name: System::long_os_version().unwrap_or_else(|| "Windows".to_string()),
             host_name: System::host_name().unwrap_or_else(|| "WORKSTATION".to_string()),
             is_elevated: is_elevated(),
@@ -1217,6 +1237,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_system_stats,
             get_network_snapshot,
+            get_network_diagnostics,
             get_gpu_stats,
             get_disk_stats,
             scan_directory_usage,

@@ -5,6 +5,7 @@ import {
   DiskSnapshot,
   GpuHistoryPoint,
   GpuSnapshot,
+  NetworkDiagnostics,
   NetworkHistoryPoint,
   NetworkSnapshot,
   PersistenceEntry,
@@ -21,6 +22,7 @@ import {
   deletePersistenceEntry,
   getDiskStats,
   getGpuStats,
+  getNetworkDiagnostics,
   getNetworkSnapshot,
   getPersistenceEntries,
   getProcessIcons,
@@ -80,6 +82,8 @@ export default function App() {
   const [network, setNetwork] = useState<NetworkSnapshot | null>(null);
   const [networkHistory, setNetworkHistory] = useState<NetworkHistoryPoint[]>([]);
   const [networkLoading, setNetworkLoading] = useState<boolean>(false);
+  const [networkDiag, setNetworkDiag] = useState<NetworkDiagnostics | null>(null);
+  const [networkDiagLoading, setNetworkDiagLoading] = useState<boolean>(false);
   const [gpu, setGpu] = useState<GpuSnapshot | null>(null);
   const [gpuHistory, setGpuHistory] = useState<GpuHistoryPoint[]>([]);
   const [gpuLoading, setGpuLoading] = useState<boolean>(false);
@@ -115,6 +119,7 @@ export default function App() {
   const initializedRef = useRef(false);
   const statsInFlightRef = useRef(false);
   const netInFlightRef = useRef(false);
+  const netDiagInFlightRef = useRef(false);
   const gpuInFlightRef = useRef(false);
   const styleAppliedRef = useRef(false);
 
@@ -262,6 +267,24 @@ export default function App() {
     [pushToast]
   );
 
+  const fetchNetworkDiagnostics = useCallback(
+    async (includeEventLog = false, showSpinner = false) => {
+      if (netDiagInFlightRef.current && !showSpinner) return;
+      netDiagInFlightRef.current = true;
+      if (showSpinner) setNetworkDiagLoading(true);
+      try {
+        const diag = await getNetworkDiagnostics(includeEventLog);
+        setNetworkDiag(diag);
+      } catch (err) {
+        if (showSpinner) pushToast('error', 'Ошибка диагностики сети', String(err));
+      } finally {
+        netDiagInFlightRef.current = false;
+        if (showSpinner) setNetworkDiagLoading(false);
+      }
+    },
+    [pushToast]
+  );
+
   const fetchGpu = useCallback(
     async (showSpinner = false) => {
       if (gpuInFlightRef.current && !showSpinner) return;
@@ -360,18 +383,27 @@ export default function App() {
     }
   }, [activeTab, fetchDisk]);
 
-  // Poll network connections & adapter speeds strictly while Network tab is open
+  // Poll network connections & diagnostics strictly while Network tab is open
   useEffect(() => {
     if (activeTab !== 'network') return;
     void fetchNetwork(true);
+    void fetchNetworkDiagnostics(true, true);
     if (isPaused) return;
-    const id = window.setInterval(() => {
+    const sockId = window.setInterval(() => {
       if (!document.hidden) {
         void fetchNetwork(false);
       }
     }, refreshMs);
-    return () => window.clearInterval(id);
-  }, [activeTab, isPaused, refreshMs, fetchNetwork]);
+    const diagId = window.setInterval(() => {
+      if (!document.hidden) {
+        void fetchNetworkDiagnostics(true, false);
+      }
+    }, Math.max(refreshMs, 4000));
+    return () => {
+      window.clearInterval(sockId);
+      window.clearInterval(diagId);
+    };
+  }, [activeTab, isPaused, refreshMs, fetchNetwork, fetchNetworkDiagnostics]);
 
   // Poll GPU telemetry strictly while GPU tab is open (at least 1.5s interval)
   useEffect(() => {
@@ -824,10 +856,16 @@ export default function App() {
           <NetworkView
             snapshot={network}
             history={networkHistory}
+            diagnostics={networkDiag}
+            diagLoading={networkDiagLoading}
             processes={stats.processes}
             iconMap={iconMap}
             loading={networkLoading}
-            onRefresh={() => void fetchNetwork(true)}
+            onRefresh={() => {
+              void fetchNetwork(true);
+              void fetchNetworkDiagnostics(true, true);
+            }}
+            onRunDiagnostics={() => void fetchNetworkDiagnostics(true, true)}
             onInspectProcess={handleInspectProcess}
             onKillProcess={handleKillProcess}
             onCopyText={handleCopyText}

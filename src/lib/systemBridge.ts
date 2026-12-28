@@ -3,6 +3,7 @@ import {
   DiskSnapshot,
   GpuHistoryPoint,
   GpuSnapshot,
+  NetworkDiagnostics,
   NetworkHistoryPoint,
   NetworkSnapshot,
   PersistenceEntry,
@@ -199,6 +200,17 @@ export async function getNetworkSnapshot(): Promise<NetworkSnapshot> {
 export function getSeededNetworkHistory(count = 60): NetworkHistoryPoint[] {
   if (isTauriRuntime()) return [];
   return simulator.getInitialNetworkHistory(count);
+}
+
+export async function getNetworkDiagnostics(
+  includeEventLog = false
+): Promise<NetworkDiagnostics> {
+  if (isTauriRuntime()) {
+    return tauriInvoke<NetworkDiagnostics>('get_network_diagnostics', {
+      includeEventLog,
+    });
+  }
+  return simulator.sampleNetworkDiagnostics();
 }
 
 export async function getGpuStats(): Promise<GpuSnapshot> {

@@ -130,6 +130,81 @@ pub struct NetworkSnapshot {
     pub per_process: Vec<ProcessNetworkSummary>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NetworkHealthStatus {
+    Healthy,
+    Degraded,
+    RouterUnreachable,
+    IspOutage,
+    DnsFailure,
+    AdapterDisconnected,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProbeHopStatus {
+    pub id: String,
+    pub label: String,
+    pub target: String,
+    pub ok: bool,
+    pub latency_ms: Option<u32>,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WifiLinkInfo {
+    pub interface_name: String,
+    pub state: String,
+    pub radio_on: bool,
+    pub ssid: Option<String>,
+    pub bssid: Option<String>,
+    pub phy_standard: Option<String>,
+    pub band: Option<String>,
+    pub channel: Option<u32>,
+    pub signal_pct: Option<u32>,
+    pub rssi_dbm: Option<i32>,
+    pub rx_rate_mbps: Option<u32>,
+    pub tx_rate_mbps: Option<u32>,
+    pub nearby_networks: usize,
+    pub target_ssid_visible: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkIncident {
+    pub id: String,
+    pub timestamp: u64,
+    pub time_label: String,
+    pub source: String,
+    pub severity: String,
+    pub title: String,
+    pub detail: String,
+    pub duration_sec: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkDiagnostics {
+    pub checked_at: u64,
+    pub overall_status: NetworkHealthStatus,
+    pub diagnosis_title: String,
+    pub diagnosis_summary: String,
+    pub probable_causes: Vec<String>,
+    pub recommendations: Vec<String>,
+    pub connection_type: String,
+    pub adapter_name: Option<String>,
+    pub link_speed_mbps: Option<u32>,
+    pub gateway_ip: Option<String>,
+    pub vpn_active: bool,
+    pub vpn_name: Option<String>,
+    pub wifi: Option<WifiLinkInfo>,
+    pub hops: Vec<ProbeHopStatus>,
+    pub incidents: Vec<NetworkIncident>,
+    pub event_log_supported: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GpuProcessUsage {
