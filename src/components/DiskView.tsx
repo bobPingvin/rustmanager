@@ -306,7 +306,12 @@ export function DiskView({
                 <th className="py-2 px-2 font-medium">Тип / Шина</th>
                 <th className="py-2 px-2 font-medium">Состояние</th>
                 <th className="py-2 px-2 font-medium text-right">Объём</th>
-                <th className="py-2 px-2 font-medium text-right">Темп.</th>
+                <th
+                  className="py-2 px-2 font-medium text-right"
+                  title="Из SMART / StorageReliabilityCounter (10–110 °C). Некоторые бюджетные SSD и USB/RAID-контроллеры отдают фиксированное значение прошивки."
+                >
+                  Темп.
+                </th>
                 <th className="py-2 px-2 font-medium text-right">Износ</th>
                 <th className="py-2 px-2 font-medium text-right">Наработка</th>
                 <th className="py-2 pl-2 pr-4 font-medium text-right">Ошибки R/W</th>
@@ -333,6 +338,11 @@ export function DiskView({
                     </td>
                     <td className="py-2 px-2 text-right text-zinc-200">{d.sizeGb.toFixed(0)} ГБ</td>
                     <td
+                      title={
+                        d.temperatureC !== null
+                          ? 'Показание датчика SMART / StorageReliabilityCounter. Бюджетные SSD могут возвращать фиксированное значение прошивки.'
+                          : 'Датчик температуры не поддерживается или недоступен для этой шины'
+                      }
                       className={`py-2 px-2 text-right ${
                         d.temperatureC === null
                           ? 'text-zinc-600'

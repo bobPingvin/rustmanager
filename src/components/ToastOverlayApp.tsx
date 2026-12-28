@@ -15,6 +15,8 @@ import {
   WindowStyle,
 } from '../types/system';
 import {
+  applyGlassBlurVars,
+  DEFAULT_GLASS_BLUR,
   dismissToastNotification,
   getToastOverlay,
   isTauriRuntime,
@@ -101,9 +103,7 @@ export function ToastCardList({
     <div
       className={`w-full h-full flex flex-col rounded-xl overflow-hidden select-none transition-colors ${
         isLiquidGlass
-          ? `bg-[rgba(12,15,22,0.22)] border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] ${
-              isWebPreview ? 'backdrop-blur-xl shadow-2xl' : ''
-            }`
+          ? `rm-toast-glass border ${isWebPreview ? 'rm-toast-glass-web shadow-2xl' : ''}`
           : 'bg-[#111114] border border-zinc-700/80 shadow-2xl'
       }`}
     >
@@ -198,6 +198,7 @@ export function ToastCardList({
 export function ToastOverlayApp() {
   const [snapshot, setSnapshot] = useState<ToastOverlaySnapshot>({
     windowStyle: 'obsidian',
+    glassBlur: DEFAULT_GLASS_BLUR,
     items: [],
   });
 
@@ -206,7 +207,8 @@ export function ToastOverlayApp() {
     root.dataset.toastWindow = 'true';
     root.dataset.runtime = isTauriRuntime() ? 'tauri' : 'web';
     root.dataset.windowStyle = snapshot.windowStyle;
-  }, [snapshot.windowStyle]);
+    applyGlassBlurVars(snapshot.glassBlur ?? DEFAULT_GLASS_BLUR);
+  }, [snapshot.windowStyle, snapshot.glassBlur]);
 
   useEffect(() => {
     let mounted = true;

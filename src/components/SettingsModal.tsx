@@ -25,6 +25,7 @@ interface SettingsModalProps {
   isTauri: boolean;
   isElevated: boolean;
   windowStyle: WindowStyle;
+  glassBlur: number;
   refreshMs: number;
   status: TaskManagerStatus | null;
   loading: boolean;
@@ -34,6 +35,7 @@ interface SettingsModalProps {
   monitorsLoading?: boolean;
   onClose: () => void;
   onChangeWindowStyle: (style: WindowStyle) => void;
+  onChangeGlassBlur: (blur: number) => void;
   onChangeRefreshMs: (ms: number) => void;
   onRefreshStatus: () => void;
   onSetDefault: () => void;
@@ -48,6 +50,7 @@ export function SettingsModal({
   isTauri,
   isElevated,
   windowStyle,
+  glassBlur,
   refreshMs,
   status,
   loading,
@@ -57,6 +60,7 @@ export function SettingsModal({
   monitorsLoading = false,
   onClose,
   onChangeWindowStyle,
+  onChangeGlassBlur,
   onChangeRefreshMs,
   onRefreshStatus,
   onSetDefault,
@@ -267,6 +271,73 @@ export function SettingsModal({
                     {windowStyle === 'liquid-glass'
                       ? 'Живое стекло: полупрозрачная поверхность с размытием фона Windows и оптической линзой по краям.'
                       : 'Классическая тёмная тема без прозрачности — максимальная контрастность и минимальная нагрузка на DWM.'}
+                  </div>
+
+                  {/* Liquid Glass Blur Slider */}
+                  <div
+                    className={`rounded-md border border-zinc-800/90 bg-[#111114] p-3 space-y-2.5 transition-opacity ${
+                      windowStyle === 'liquid-glass' ? 'opacity-100' : 'opacity-55'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <label
+                          htmlFor="rm-glass-blur-range"
+                          className="text-[12px] font-medium text-zinc-200 block truncate"
+                        >
+                          Сила размытия Liquid Glass
+                        </label>
+                        <p className="text-[10.5px] text-zinc-500 mt-0.5 leading-snug">
+                          {windowStyle === 'liquid-glass'
+                            ? isTauri
+                              ? 'Регулирует силу размытия и плотность матовой вуали поверх шейдера rf-glass.'
+                              : 'Управляет глубиной размытия и матовостью всех стеклянных поверхностей.'
+                            : 'Включите стиль Liquid Glass выше, чтобы настроить уровень размытия.'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {glassBlur !== 14 && (
+                          <button
+                            type="button"
+                            disabled={windowStyle !== 'liquid-glass'}
+                            onClick={() => onChangeGlassBlur(14)}
+                            title="Сбросить к стандартному значению (14 px)"
+                            className="p-1 rounded text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <RotateCcw size={12} />
+                          </button>
+                        )}
+                        <span className="min-w-[46px] text-center px-1.5 py-0.5 rounded bg-zinc-800/90 border border-zinc-700/70 text-[11px] font-mono tabular-nums text-sky-200">
+                          {glassBlur} px
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="relative h-11 rounded-md overflow-hidden border border-white/10 rm-glass-preview-backdrop flex items-center justify-center px-3">
+                      <div className="rm-glass-preview-pane px-3 py-1 rounded border border-white/20 text-[11px] font-medium text-zinc-100/95 tracking-tight select-none">
+                        Предпросмотр стекла · {glassBlur === 0 ? 'прозрачное' : glassBlur <= 10 ? 'лёгкое' : glassBlur <= 20 ? 'среднее' : 'глубокое'}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <input
+                        id="rm-glass-blur-range"
+                        type="range"
+                        min={0}
+                        max={32}
+                        step={1}
+                        value={glassBlur}
+                        disabled={windowStyle !== 'liquid-glass'}
+                        onChange={(e) => onChangeGlassBlur(Number(e.target.value))}
+                        className="rm-blur-slider w-full cursor-pointer disabled:cursor-not-allowed"
+                        aria-label="Уровень размытия стиля Liquid Glass"
+                      />
+                      <div className="flex items-center justify-between text-[10px] font-mono text-zinc-500 tabular-nums">
+                        <span>0 px · Чистое</span>
+                        <span>14 px · Стандарт</span>
+                        <span>32 px · Матовое</span>
+                      </div>
+                    </div>
                   </div>
                 </section>
 

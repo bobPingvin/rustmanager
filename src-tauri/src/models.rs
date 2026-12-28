@@ -408,5 +408,6 @@ pub struct NativeNotificationItem {
 #[serde(rename_all = "camelCase")]
 pub struct ToastOverlaySnapshot {
     pub window_style: String,
+    pub glass_blur: u32,
     pub items: Vec<NativeNotificationItem>,
 }

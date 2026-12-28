@@ -23,6 +23,7 @@ struct ActiveToast {
 pub struct NotificationCenter {
     settings: NotificationSettings,
     window_style: String,
+    glass_blur: u32,
     items: Vec<ActiveToast>,
     next_id: u64,
     overlay_gen: u64,
@@ -46,6 +47,7 @@ impl NotificationCenter {
         Self {
             settings: NotificationSettings::default(),
             window_style: "obsidian".to_string(),
+            glass_blur: 14,
             items: Vec::new(),
             next_id: 1,
             overlay_gen: 0,
@@ -67,6 +69,14 @@ impl NotificationCenter {
 
     pub fn set_window_style(&mut self, style: String) {
         self.window_style = style;
+    }
+
+    pub fn set_glass_blur(&mut self, blur: u32) {
+        self.glass_blur = blur.min(32);
+    }
+
+    pub fn glass_blur(&self) -> u32 {
+        self.glass_blur
     }
 
     pub fn update_settings(&mut self, mut settings: NotificationSettings) -> bool {
@@ -144,6 +154,7 @@ impl NotificationCenter {
         self.prune_expired(Instant::now());
         ToastOverlaySnapshot {
             window_style: self.window_style.clone(),
+            glass_blur: self.glass_blur,
             items: self.items.iter().map(|t| t.item.clone()).collect(),
         }
     }

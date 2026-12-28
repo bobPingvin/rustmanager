@@ -72,7 +72,7 @@ export function GpuView({
         <div className="bg-[#111114] border border-zinc-800 rounded-md px-5 py-4 text-center">
           <div className="text-sm font-medium text-zinc-200">Опрос видеоадаптеров...</div>
           <div className="mt-1 text-xs font-mono text-zinc-500">
-            Чтение датчиков nvidia-smi / WMI
+            Чтение датчиков nvidia-smi / Windows GPU Counters
           </div>
         </div>
       </div>
@@ -327,10 +327,21 @@ export function GpuView({
                     : '—'}
                 </div>
               </div>
-              <div className="bg-[#18181b] border border-zinc-800/80 rounded px-3 py-2 min-w-0 overflow-hidden">
+              <div
+                className="bg-[#18181b] border border-zinc-800/80 rounded px-3 py-2 min-w-0 overflow-hidden"
+                title={
+                  device.fanSpeedPct !== null && device.fanSpeedPct <= 0.1
+                    ? 'Вентиляторы остановлены в простое (режим Zero-RPM) либо датчик оборотов недоступен'
+                    : undefined
+                }
+              >
                 <div className="text-[10px] text-zinc-500 font-sans truncate">Вентилятор</div>
                 <div className="mt-0.5 text-xs text-zinc-200 truncate">
-                  {device.fanSpeedPct !== null ? `${device.fanSpeedPct.toFixed(0)}%` : '—'}
+                  {device.fanSpeedPct === null
+                    ? '—'
+                    : device.fanSpeedPct <= 0.1
+                    ? '0% (стоп)'
+                    : `${device.fanSpeedPct.toFixed(0)}%`}
                 </div>
               </div>
               <div className="bg-[#18181b] border border-zinc-800/80 rounded px-3 py-2 min-w-0 overflow-hidden">

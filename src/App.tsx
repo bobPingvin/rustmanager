@@ -22,6 +22,8 @@ import {
 } from './types/system';
 import {
   addStartupEntry,
+  applyGlassBlurVars,
+  DEFAULT_GLASS_BLUR,
   deletePersistenceEntry,
   getAvailableMonitors,
   getDiskStats,
@@ -51,6 +53,7 @@ import {
   scanDirectoryUsage,
   sendTestNotification,
   setAsDefaultTaskManager,
+  setGlassBlur as applyNativeGlassBlur,
   setStartupEnabled,
   setWindowStyle as applyNativeWindowStyle,
   startWindowDragging,
@@ -132,6 +135,20 @@ export default function App() {
     } catch {
       return 'obsidian';
     }
+  });
+  const [glassBlur, setGlassBlur] = useState<number>(() => {
+    try {
+      const raw = window.localStorage.getItem('rm-glass-blur');
+      if (raw !== null) {
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed)) {
+          return Math.round(Math.max(0, Math.min(32, parsed)));
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_GLASS_BLUR;
   });
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -502,6 +519,20 @@ export default function App() {
     styleAppliedRef.current = true;
     void applyNativeWindowStyle(windowStyle);
   }, [windowStyle, isTauri]);
+
+  // Apply Liquid Glass blur level immediately via CSS variables and sync with Rust overlay worker
+  useEffect(() => {
+    const clamped = applyGlassBlurVars(glassBlur);
+    try {
+      window.localStorage.setItem('rm-glass-blur', String(clamped));
+    } catch {
+      // ignore storage errors
+    }
+    const timer = window.setTimeout(() => {
+      void applyNativeGlassBlur(clamped);
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [glassBlur]);
 
   // Persist and sync notification preferences with Rust overlay worker
   useEffect(() => {
@@ -1101,6 +1132,7 @@ export default function App() {
         isTauri={isTauri}
         isElevated={stats.isElevated}
         windowStyle={windowStyle}
+        glassBlur={glassBlur}
         refreshMs={refreshMs}
         status={taskManagerStatus}
         loading={taskManagerLoading}
@@ -1110,6 +1142,7 @@ export default function App() {
         monitorsLoading={monitorsLoading}
         onClose={() => setSettingsOpen(false)}
         onChangeWindowStyle={setWindowStyle}
+        onChangeGlassBlur={setGlassBlur}
         onChangeRefreshMs={setRefreshMs}
         onRefreshStatus={() => void refreshTaskManagerStatus()}
         onSetDefault={() => void handleSetDefaultTaskManager()}

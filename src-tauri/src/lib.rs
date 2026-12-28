@@ -791,6 +791,7 @@ async fn set_window_style(
     window: tauri::WebviewWindow,
     style: String,
 ) -> Result<(), String> {
+    let mut current_blur: u32 = 14;
     if let Ok(mut guard) = state.notify_center.lock() {
         // Сохраняем выбранный стиль, чтобы уведомления поверх окон оформлялись в том же стиле
         let normalized = if style == "liquid-glass" || style == "hyper-glass" {
@@ -799,6 +800,7 @@ async fn set_window_style(
             "obsidian"
         };
         guard.set_window_style(normalized.to_string());
+        current_blur = guard.glass_blur();
     }
 
     #[cfg(target_os = "windows")]
@@ -814,7 +816,8 @@ async fn set_window_style(
             // Нативный GPU Liquid Glass на базе rf-glass (rustyfiles): захват фона позади окна,
             // пирамида размытия и оптическая рефракция линзы по краям через D3D11 + DirectComposition.
             if !rf_glass::attach(hwnd, true) {
-                if window_vibrancy::apply_acrylic(&window, Some((18, 22, 30, 110))).is_err() {
+                let alpha = (72 + current_blur.min(32) * 3) as u8;
+                if window_vibrancy::apply_acrylic(&window, Some((18, 22, 30, alpha))).is_err() {
                     window_vibrancy::apply_mica(&window, Some(true))
                         .map_err(|e| format!("Не удалось применить эффект Liquid Glass: {}", e))?;
                 }
@@ -828,7 +831,29 @@ async fn set_window_style(
 
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (window, style);
+        let _ = (window, style, current_blur);
+    }
+
+    if app.get_webview_window("toast").is_some() {
+        let notify_arc = Arc::clone(&state.notify_center);
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            notify::sync_toast_overlay(&app, &notify_arc);
+        })
+        .await;
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+async fn set_glass_blur(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    blur: u32,
+) -> Result<(), String> {
+    let clamped = blur.min(32);
+    if let Ok(mut guard) = state.notify_center.lock() {
+        guard.set_glass_blur(clamped);
     }
 
     if app.get_webview_window("toast").is_some() {
@@ -1542,6 +1567,7 @@ pub fn run() {
             set_default_task_manager,
             restore_default_task_manager,
             set_window_style,
+            set_glass_blur,
             window_start_dragging,
             window_minimize,
             window_toggle_maximize,

@@ -33,12 +33,27 @@ fn query_physical_disks_windows() -> (Vec<PhysicalDiskInfo>, Option<String>) {
     let script = r#"Get-PhysicalDisk -ErrorAction SilentlyContinue | ForEach-Object {
         $rel = Get-StorageReliabilityCounter -PhysicalDisk $_ -ErrorAction SilentlyContinue
         $sizeGb = if ($_.Size) { [math]::Round($_.Size / 1GB, 1) } else { 0 }
-        $temp = if ($rel -and $null -ne $rel.Temperature -and $rel.Temperature -gt 0) { $rel.Temperature } else { "" }
-        $wear = if ($rel -and $null -ne $rel.Wear) { $rel.Wear } else { "" }
-        $poh = if ($rel -and $null -ne $rel.PowerOnHours) { $rel.PowerOnHours } else { "" }
-        $re = if ($rel -and $null -ne $rel.ReadErrorsTotal) { $rel.ReadErrorsTotal } else { "" }
-        $we = if ($rel -and $null -ne $rel.WriteErrorsTotal) { $rel.WriteErrorsTotal } else { "" }
-        "$($_.FriendlyName)|$($_.MediaType)|$($_.BusType)|$($_.HealthStatus)|$($_.OperationalStatus)|$sizeGb|$temp|$wear|$poh|$re|$we"
+        $bus = [string]$_.BusType
+        $media = [string]$_.MediaType
+        $isVirtualBus = ($bus -eq 'File Backed Virtual' -or $bus -eq 'Virtual' -or $bus -eq 'Spaces' -or $bus -eq 'Unknown' -or [string]::IsNullOrWhiteSpace($bus))
+        $temp = ""
+        if (-not $isVirtualBus -and $rel -and $null -ne $rel.Temperature) {
+            $tv = [double]$rel.Temperature
+            if ($tv -ge 10 -and $tv -le 110) {
+                $temp = [math]::Round($tv)
+            }
+        }
+        $wear = ""
+        if (-not $isVirtualBus -and $media -ne 'HDD' -and $rel -and $null -ne $rel.Wear) {
+            $wv = [double]$rel.Wear
+            if ($wv -ge 0 -and $wv -le 100) {
+                $wear = [math]::Round($wv)
+            }
+        }
+        $poh = if (-not $isVirtualBus -and $rel -and $null -ne $rel.PowerOnHours -and $rel.PowerOnHours -gt 0) { $rel.PowerOnHours } else { "" }
+        $re = if (-not $isVirtualBus -and $rel -and $null -ne $rel.ReadErrorsTotal) { $rel.ReadErrorsTotal } else { "" }
+        $we = if (-not $isVirtualBus -and $rel -and $null -ne $rel.WriteErrorsTotal) { $rel.WriteErrorsTotal } else { "" }
+        "$($_.FriendlyName)|$media|$bus|$($_.HealthStatus)|$($_.OperationalStatus)|$sizeGb|$temp|$wear|$poh|$re|$we"
     }"#;
 
     let Ok(out) = Command::new("powershell")

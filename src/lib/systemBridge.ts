@@ -195,6 +195,33 @@ export async function setWindowStyle(style: WindowStyle): Promise<void> {
   }
 }
 
+export const DEFAULT_GLASS_BLUR = 14;
+
+export function applyGlassBlurVars(blur: number): number {
+  const clamped = Math.round(Math.max(0, Math.min(32, Number.isFinite(blur) ? blur : DEFAULT_GLASS_BLUR)));
+  if (typeof document !== 'undefined') {
+    const root = document.documentElement;
+    const frost = clamped / 32;
+    const inspectorBlur = Math.round(clamped * 1.15);
+    const sat = Math.round(110 + frost * 85);
+    root.style.setProperty('--rm-glass-blur', `${clamped}px`);
+    root.style.setProperty('--rm-glass-inspector-blur', `${inspectorBlur}px`);
+    root.style.setProperty('--rm-glass-sat', `${sat}%`);
+    root.style.setProperty('--rm-glass-frost', frost.toFixed(4));
+  }
+  return clamped;
+}
+
+export async function setGlassBlur(blur: number): Promise<void> {
+  if (isTauriRuntime()) {
+    try {
+      await tauriInvoke<void>('set_glass_blur', { blur: Math.round(Math.max(0, Math.min(32, blur))) });
+    } catch {
+      // Игнорируем, если бэкенд ещё не готов
+    }
+  }
+}
+
 export async function getNetworkSnapshot(): Promise<NetworkSnapshot> {
   if (isTauriRuntime()) {
     return tauriInvoke<NetworkSnapshot>('get_network_snapshot');
@@ -411,7 +438,7 @@ export async function getToastOverlay(): Promise<ToastOverlaySnapshot> {
   if (isTauriRuntime()) {
     return tauriInvoke<ToastOverlaySnapshot>('get_toast_overlay');
   }
-  return { windowStyle: 'obsidian', items: [] };
+  return { windowStyle: 'obsidian', glassBlur: DEFAULT_GLASS_BLUR, items: [] };
 }
 
 export async function dismissToastNotification(id: number): Promise<void> {

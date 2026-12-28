@@ -376,5 +376,6 @@ export interface NativeNotificationItem {
 
 export interface ToastOverlaySnapshot {
   windowStyle: WindowStyle;
+  glassBlur?: number;
   items: NativeNotificationItem[];
 }
