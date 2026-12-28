@@ -238,31 +238,38 @@ export function SettingsModal({
           <section className="rounded-md border border-zinc-800 bg-[#151519] p-3.5 space-y-3">
             <h3 className="text-[13px] font-medium text-zinc-100">Внешний вид и обновление</h3>
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="text-[12px] text-zinc-400">Стиль окна</div>
-              <div className="grid grid-cols-2 gap-1 p-0.5 bg-[#111114] border border-zinc-800 rounded-md w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => onChangeWindowStyle('obsidian')}
-                  className={`px-3 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    windowStyle === 'obsidian'
-                      ? 'bg-zinc-700/80 text-zinc-100'
-                      : 'text-zinc-500 hover:text-zinc-300'
-                  }`}
-                >
-                  Обычный
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangeWindowStyle('liquid-glass')}
-                  className={`px-3 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    windowStyle === 'liquid-glass'
-                      ? 'bg-sky-500/20 text-sky-200 border border-sky-400/25'
-                      : 'text-zinc-500 hover:text-zinc-300 border border-transparent'
-                  }`}
-                >
-                  Liquid Glass
-                </button>
+            <div className="space-y-1.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="text-[12px] text-zinc-400">Стиль окна</div>
+                <div className="grid grid-cols-2 gap-1 p-0.5 bg-[#111114] border border-zinc-800 rounded-md w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={() => onChangeWindowStyle('obsidian')}
+                    className={`px-3 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      windowStyle === 'obsidian'
+                        ? 'bg-zinc-700/80 text-zinc-100 border border-zinc-600/50'
+                        : 'text-zinc-500 hover:text-zinc-300 border border-transparent'
+                    }`}
+                  >
+                    Обычный
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeWindowStyle('liquid-glass')}
+                    className={`px-3 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      windowStyle === 'liquid-glass'
+                        ? 'bg-sky-500/20 text-sky-200 border border-sky-400/30'
+                        : 'text-zinc-500 hover:text-zinc-300 border border-transparent'
+                    }`}
+                  >
+                    Liquid Glass
+                  </button>
+                </div>
+              </div>
+              <div className="text-[11px] text-zinc-500">
+                {windowStyle === 'liquid-glass'
+                  ? 'Живое стекло: размытый, но читаемый фон и оптическое преломление линзы по краям окна.'
+                  : 'Классическая тёмная тема без прозрачности.'}
               </div>
             </div>
 

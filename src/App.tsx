@@ -102,7 +102,10 @@ export default function App() {
   const [windowStyle, setWindowStyle] = useState<WindowStyle>(() => {
     try {
       const saved = window.localStorage.getItem('rm-window-style');
-      return saved === 'liquid-glass' ? 'liquid-glass' : 'obsidian';
+      if (saved === 'liquid-glass' || saved === 'hyper-glass') {
+        return 'liquid-glass';
+      }
+      return 'obsidian';
     } catch {
       return 'obsidian';
     }
@@ -811,8 +814,6 @@ export default function App() {
         onTogglePause={() => setIsPaused((p) => !p)}
         refreshMs={refreshMs}
         onChangeRefreshMs={setRefreshMs}
-        windowStyle={windowStyle}
-        onChangeWindowStyle={setWindowStyle}
         onOpenSettings={handleOpenSettings}
         isDefaultTaskManager={Boolean(taskManagerStatus?.isDefault)}
       />

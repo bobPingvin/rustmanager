@@ -2580,9 +2580,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rf-glass"
+version = "1.3.5-beta.3"
+source = "git+https://github.com/gelenmedya/rustyfiles?rev=fc23e84318373ce685a0fcde589f24454ef63ece#fc23e84318373ce685a0fcde589f24454ef63ece"
+dependencies = [
+ "crossbeam-channel",
+ "log",
+ "windows 0.62.2",
+ "windows-collections",
+ "windows-core 0.62.2",
+]
+
+[[package]]
 name = "rust-manager"
 version = "0.2.0"
 dependencies = [
+ "rf-glass",
  "serde",
  "serde_json",
  "sysinfo",

@@ -765,14 +765,24 @@ async fn restore_default_task_manager() -> Result<TaskManagerStatus, String> {
 fn set_window_style(window: tauri::WebviewWindow, style: String) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        if style == "liquid-glass" {
+        let hwnd = window
+            .hwnd()
+            .map(|h| h.0 as isize)
+            .map_err(|e| format!("Не удалось получить HWND окна: {}", e))?;
+
+        if style == "liquid-glass" || style == "hyper-glass" {
+            let _ = window_vibrancy::clear_acrylic(&window);
             let _ = window_vibrancy::clear_mica(&window);
-            // Мягкое тёмное акриловое размытие рабочего стола позади окна
-            if window_vibrancy::apply_acrylic(&window, Some((14, 14, 18, 130))).is_err() {
-                window_vibrancy::apply_mica(&window, Some(true))
-                    .map_err(|e| format!("Не удалось применить эффект стекла: {}", e))?;
+            // Нативный GPU Liquid Glass на базе rf-glass (rustyfiles): захват фона позади окна,
+            // пирамида размытия и оптическая рефракция линзы по краям через D3D11 + DirectComposition.
+            if !rf_glass::attach(hwnd, true) {
+                if window_vibrancy::apply_acrylic(&window, Some((18, 22, 30, 110))).is_err() {
+                    window_vibrancy::apply_mica(&window, Some(true))
+                        .map_err(|e| format!("Не удалось применить эффект Liquid Glass: {}", e))?;
+                }
             }
         } else {
+            rf_glass::detach(hwnd);
             let _ = window_vibrancy::clear_acrylic(&window);
             let _ = window_vibrancy::clear_mica(&window);
         }
@@ -1080,6 +1090,10 @@ fn show_and_navigate(app: &tauri::AppHandle, tab: Option<&str>) {
         let _ = win.show();
         let _ = win.unminimize();
         let _ = win.set_focus();
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = win.hwnd() {
+            rf_glass::shown(hwnd.0 as isize);
+        }
         if let Some(target_tab) = tab {
             let js = format!(
                 "window.dispatchEvent(new CustomEvent('rm-navigate', {{ detail: '{}' }}));",
@@ -1206,7 +1220,15 @@ pub fn run() {
                     "tab_gpu" => show_and_navigate(app, Some("gpu")),
                     "tab_security" => show_and_navigate(app, Some("security")),
                     "tab_startup" => show_and_navigate(app, Some("startup")),
-                    "quit" => app.exit(0),
+                    "quit" => {
+                        #[cfg(target_os = "windows")]
+                        if let Some(win) = app.get_webview_window("main") {
+                            if let Ok(hwnd) = win.hwnd() {
+                                rf_glass::detach(hwnd.0 as isize);
+                            }
+                        }
+                        app.exit(0);
+                    }
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {

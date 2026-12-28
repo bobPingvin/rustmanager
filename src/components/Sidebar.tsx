@@ -11,7 +11,7 @@ import {
   Settings,
   ShieldAlert,
 } from 'lucide-react';
-import { ActiveTab, WindowStyle } from '../types/system';
+import { ActiveTab } from '../types/system';
 import { formatPercent } from '../lib/format';
 
 interface SidebarProps {
@@ -26,8 +26,6 @@ interface SidebarProps {
   onTogglePause: () => void;
   refreshMs: number;
   onChangeRefreshMs: (ms: number) => void;
-  windowStyle: WindowStyle;
-  onChangeWindowStyle: (style: WindowStyle) => void;
   onOpenSettings: () => void;
   isDefaultTaskManager?: boolean;
 }
@@ -44,8 +42,6 @@ export const Sidebar = memo(function Sidebar({
   onTogglePause,
   refreshMs,
   onChangeRefreshMs,
-  windowStyle,
-  onChangeWindowStyle,
   onOpenSettings,
   isDefaultTaskManager = false,
 }: SidebarProps) {
@@ -232,55 +228,6 @@ export const Sidebar = memo(function Sidebar({
 
       {/* Bottom Controls */}
       <div className="p-1.5 md:p-3 border-t border-zinc-800 shrink-0 space-y-2">
-        <div
-          className="hidden md:grid grid-cols-2 gap-1 p-0.5 bg-[#18181b] border border-zinc-800 rounded-md"
-          role="group"
-          aria-label="Стиль окна"
-        >
-          <button
-            type="button"
-            onClick={() => onChangeWindowStyle('obsidian')}
-            className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap truncate ${
-              windowStyle === 'obsidian'
-                ? 'bg-zinc-700/80 text-zinc-100'
-                : 'text-zinc-500 hover:text-zinc-300'
-            }`}
-          >
-            Обычный
-          </button>
-          <button
-            type="button"
-            onClick={() => onChangeWindowStyle('liquid-glass')}
-            className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap truncate ${
-              windowStyle === 'liquid-glass'
-                ? 'bg-sky-500/20 text-sky-200 border border-sky-400/25'
-                : 'text-zinc-500 hover:text-zinc-300 border border-transparent'
-            }`}
-          >
-            Liquid Glass
-          </button>
-        </div>
-
-        {/* Compact style toggle for slim icon rail */}
-        <button
-          type="button"
-          onClick={() =>
-            onChangeWindowStyle(windowStyle === 'obsidian' ? 'liquid-glass' : 'obsidian')
-          }
-          title={
-            windowStyle === 'liquid-glass'
-              ? 'Стиль окна: Liquid Glass (нажмите для обычного)'
-              : 'Стиль окна: Обычный (нажмите для Liquid Glass)'
-          }
-          aria-label="Переключить стиль окна"
-          className={`md:hidden w-full py-1.5 rounded-md border text-[10px] font-mono font-medium cursor-pointer transition-colors ${
-            windowStyle === 'liquid-glass'
-              ? 'bg-sky-500/20 text-sky-200 border-sky-400/30'
-              : 'bg-[#18181b] text-zinc-400 border-zinc-800 hover:text-zinc-200'
-          }`}
-        >
-          {windowStyle === 'liquid-glass' ? 'LG' : 'OB'}
-        </button>
 
         <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-1.5">
           <button

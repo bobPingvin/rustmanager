@@ -22,6 +22,7 @@ sysinfo = "0.33"
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
 window-vibrancy = "0.6"
+rf-glass = { git = "https://github.com/gelenmedya/rustyfiles", rev = "fc23e84318373ce685a0fcde589f24454ef63ece", package = "rf-glass" }
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_NetworkManagement_IpHelper",
