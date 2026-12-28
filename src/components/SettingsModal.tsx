@@ -500,29 +500,6 @@ export function SettingsModal({
                     </div>
                   </div>
                 </div>
-
-                {/* Preview buttons */}
-                <div className="pt-1 border-t border-zinc-800/80 space-y-1.5">
-                  <div className="text-[10.5px] uppercase tracking-wider text-zinc-500">
-                    Проверка уведомлений
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onTestNotification('outage')}
-                      className="max-w-full px-2.5 py-1.5 rounded-md bg-rose-500/12 text-rose-200 border border-rose-500/30 hover:bg-rose-500/20 text-[11px] font-medium transition-colors cursor-pointer"
-                    >
-                      Тест: пропал интернет
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onTestNotification('recovery')}
-                      className="max-w-full px-2.5 py-1.5 rounded-md bg-emerald-500/12 text-emerald-200 border border-emerald-500/30 hover:bg-emerald-500/20 text-[11px] font-medium transition-colors cursor-pointer"
-                    >
-                      Тест: связь вернулась
-                    </button>
-                  </div>
-                </div>
               </section>
             )}
 
