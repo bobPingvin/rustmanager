@@ -1254,6 +1254,178 @@ mod win_impl {
         };
         res > 32
     }
+
+    const SINGLE_INSTANCE_MUTEX: &str = "Local\\RustManager.SingleInstance.Mutex";
+    const SINGLE_INSTANCE_EVENT: &str = "Local\\RustManager.SingleInstance.Show";
+
+    const ERROR_ACCESS_DENIED: u32 = 5;
+    const ERROR_ALREADY_EXISTS: u32 = 183;
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    const EVENT_MODIFY_STATE: u32 = 0x0002;
+    const INFINITE: u32 = 0xFFFF_FFFF;
+    const WAIT_OBJECT_0: u32 = 0;
+    const SDDL_REVISION_1: u32 = 1;
+
+    #[repr(C)]
+    struct SecurityAttributes {
+        n_length: u32,
+        lp_security_descriptor: *mut core::ffi::c_void,
+        b_inherit_handle: i32,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetLastError() -> u32;
+        fn OpenMutexW(
+            dw_desired_access: u32,
+            b_inherit_handle: i32,
+            lp_name: *const u16,
+        ) -> *mut core::ffi::c_void;
+        fn CreateMutexW(
+            lp_mutex_attributes: *const SecurityAttributes,
+            b_initial_owner: i32,
+            lp_name: *const u16,
+        ) -> *mut core::ffi::c_void;
+        fn CreateEventW(
+            lp_event_attributes: *const SecurityAttributes,
+            b_manual_reset: i32,
+            b_initial_state: i32,
+            lp_name: *const u16,
+        ) -> *mut core::ffi::c_void;
+        fn OpenEventW(
+            dw_desired_access: u32,
+            b_inherit_handle: i32,
+            lp_name: *const u16,
+        ) -> *mut core::ffi::c_void;
+        fn SetEvent(h_event: *mut core::ffi::c_void) -> i32;
+        fn WaitForSingleObject(
+            h_handle: *mut core::ffi::c_void,
+            dw_milliseconds: u32,
+        ) -> u32;
+        fn LocalFree(h_mem: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+    }
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            string_security_descriptor: *const u16,
+            string_sd_revision: u32,
+            security_descriptor: *mut *mut core::ffi::c_void,
+            security_descriptor_size: *mut u32,
+        ) -> i32;
+    }
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        OsStr::new(s)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+
+    fn signal_show_event() {
+        let ev_name = to_wide(SINGLE_INSTANCE_EVENT);
+        unsafe {
+            let ev = OpenEventW(EVENT_MODIFY_STATE, 0, ev_name.as_ptr());
+            if !ev.is_null() {
+                let _ = SetEvent(ev);
+                CloseHandle(ev);
+            }
+        }
+    }
+
+    pub fn try_signal_existing_instance() -> bool {
+        let mutex_name = to_wide(SINGLE_INSTANCE_MUTEX);
+        unsafe {
+            let h = OpenMutexW(SYNCHRONIZE, 0, mutex_name.as_ptr());
+            if !h.is_null() {
+                CloseHandle(h);
+                signal_show_event();
+                return true;
+            }
+            if GetLastError() == ERROR_ACCESS_DENIED {
+                signal_show_event();
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn acquire_single_instance() -> Option<(usize, usize)> {
+        let mutex_name = to_wide(SINGLE_INSTANCE_MUTEX);
+        let event_name = to_wide(SINGLE_INSTANCE_EVENT);
+        unsafe {
+            let mutex = CreateMutexW(null(), 0, mutex_name.as_ptr());
+            let err = GetLastError();
+            if mutex.is_null() {
+                if err == ERROR_ACCESS_DENIED {
+                    signal_show_event();
+                    return None;
+                }
+                // На случай неожиданной ошибки ОС не блокируем запуск приложения
+                return Some((0, 0));
+            }
+            if err == ERROR_ALREADY_EXISTS {
+                CloseHandle(mutex);
+                signal_show_event();
+                return None;
+            }
+
+            // Разрешаем не-повышенным копиям (Medium IL, например Ctrl+Shift+Esc)
+            // сигнализировать событие показа уже запущенного elevated-окна.
+            let sddl = to_wide("D:(A;;0x00100002;;;IU)(A;;GA;;;BA)(A;;GA;;;SY)S:(ML;;NW;;;ME)");
+            let mut sd: *mut core::ffi::c_void = null_mut();
+            let sd_ok = ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl.as_ptr(),
+                SDDL_REVISION_1,
+                &mut sd,
+                null_mut(),
+            ) != 0;
+
+            let sa = SecurityAttributes {
+                n_length: size_of::<SecurityAttributes>() as u32,
+                lp_security_descriptor: sd,
+                b_inherit_handle: 0,
+            };
+            let sa_ptr = if sd_ok { &sa } else { null() };
+            let ev = CreateEventW(sa_ptr, 0, 0, event_name.as_ptr());
+            if sd_ok && !sd.is_null() {
+                let _ = LocalFree(sd);
+            }
+
+            Some((mutex as usize, ev as usize))
+        }
+    }
+
+    pub fn close_handle_raw(raw: usize) {
+        if raw != 0 {
+            unsafe {
+                CloseHandle(raw as *mut core::ffi::c_void);
+            }
+        }
+    }
+
+    pub fn spawn_show_listener<F>(event_handle: usize, on_show: F)
+    where
+        F: Fn() + Send + 'static,
+    {
+        if event_handle == 0 {
+            return;
+        }
+        std::thread::Builder::new()
+            .name("rm-single-instance".to_string())
+            .spawn(move || unsafe {
+                let ev = event_handle as *mut core::ffi::c_void;
+                loop {
+                    let wait = WaitForSingleObject(ev, INFINITE);
+                    if wait != WAIT_OBJECT_0 {
+                        break;
+                    }
+                    on_show();
+                }
+                CloseHandle(ev);
+            })
+            .ok();
+    }
 }
 
 pub fn get_all_sockets_raw() -> Vec<(String, String, u16, String, u16, String, u32, bool, bool)> {
@@ -1413,5 +1585,73 @@ pub fn try_relaunch_elevated() -> bool {
     #[cfg(not(all(target_os = "windows", not(debug_assertions))))]
     {
         false
+    }
+}
+
+pub struct SingleInstanceGuard {
+    #[cfg(target_os = "windows")]
+    mutex_handle: usize,
+    #[cfg(target_os = "windows")]
+    event_handle: usize,
+}
+
+impl SingleInstanceGuard {
+    pub fn event_handle(&self) -> usize {
+        #[cfg(target_os = "windows")]
+        {
+            self.event_handle
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            0
+        }
+    }
+}
+
+impl Drop for SingleInstanceGuard {
+    fn drop(&mut self) {
+        #[cfg(target_os = "windows")]
+        {
+            win_impl::close_handle_raw(self.mutex_handle);
+        }
+    }
+}
+
+pub fn try_signal_existing_instance() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        win_impl::try_signal_existing_instance()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+pub fn acquire_single_instance() -> Option<SingleInstanceGuard> {
+    #[cfg(target_os = "windows")]
+    {
+        win_impl::acquire_single_instance().map(|(mutex_handle, event_handle)| SingleInstanceGuard {
+            mutex_handle,
+            event_handle,
+        })
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Some(SingleInstanceGuard {})
+    }
+}
+
+pub fn spawn_show_listener<F>(event_handle: usize, on_show: F)
+where
+    F: Fn() + Send + 'static,
+{
+    #[cfg(target_os = "windows")]
+    {
+        win_impl::spawn_show_listener(event_handle, on_show);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (event_handle, on_show);
     }
 }

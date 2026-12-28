@@ -1073,9 +1073,22 @@ fn show_and_navigate(app: &tauri::AppHandle, tab: Option<&str>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // 1. Если экземпляр уже запущен (в том числе от администратора в трее) — будим его и сразу выходим без UAC.
+    if win_probe::try_signal_existing_instance() {
+        return;
+    }
+
+    // 2. В релизе запрашиваем права администратора (пока мьютекс ещё не занят).
     if win_probe::try_relaunch_elevated() {
         return;
     }
+
+    // 3. Атомарно удерживаем мьютекс единственного экземпляра на всё время работы приложения.
+    let single_instance = match win_probe::acquire_single_instance() {
+        Some(guard) => guard,
+        None => return,
+    };
+    let show_event_handle = single_instance.event_handle();
 
     let mut sys = System::new_with_specifics(
         RefreshKind::nothing()
@@ -1121,7 +1134,12 @@ pub fn run() {
             is_elevated: is_elevated(),
             self_pid: std::process::id(),
         })
-        .setup(|app| {
+        .setup(move |app| {
+            let app_handle = app.handle().clone();
+            win_probe::spawn_show_listener(show_event_handle, move || {
+                show_and_navigate(&app_handle, None);
+            });
+
             let show_item =
                 MenuItem::with_id(app, "show", "Открыть Rust Manager", true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
