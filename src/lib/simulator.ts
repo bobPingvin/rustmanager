@@ -44,6 +44,7 @@ interface SeedProcess {
   publisher: string;
   signatureStatus: SignatureStatus;
   tcpConnections: TcpConnectionInfo[];
+  hasVisibleWindow?: boolean;
 }
 
 const CORE_COUNT = 12;
@@ -405,6 +406,7 @@ const INITIAL_PROCESSES: SeedProcess[] = [
       { localPort: 54120, remoteIp: '142.250.185.14', remotePort: 443, state: 'ESTABLISHED', isSuspiciousPort: false },
       { localPort: 54132, remoteIp: '172.217.16.195', remotePort: 443, state: 'ESTABLISHED', isSuspiciousPort: false },
     ],
+    hasVisibleWindow: true,
   },
   {
     pid: 6812,
@@ -457,6 +459,7 @@ const INITIAL_PROCESSES: SeedProcess[] = [
     tcpConnections: [
       { localPort: 55201, remoteIp: '140.82.121.6', remotePort: 443, state: 'ESTABLISHED', isSuspiciousPort: false },
     ],
+    hasVisibleWindow: true,
   },
   {
     pid: 8012,
@@ -534,6 +537,7 @@ const INITIAL_PROCESSES: SeedProcess[] = [
     tcpConnections: [
       { localPort: 56044, remoteIp: '162.159.135.232', remotePort: 443, state: 'ESTABLISHED', isSuspiciousPort: false },
     ],
+    hasVisibleWindow: true,
   },
   {
     pid: 9448,
@@ -561,6 +565,7 @@ const INITIAL_PROCESSES: SeedProcess[] = [
     tcpConnections: [
       { localPort: 57120, remoteIp: '162.254.197.42', remotePort: 27020, state: 'ESTABLISHED', isSuspiciousPort: false },
     ],
+    hasVisibleWindow: true,
   },
   {
     pid: 10204,
@@ -586,6 +591,7 @@ const INITIAL_PROCESSES: SeedProcess[] = [
     publisher: 'Microsoft Windows (проверено)',
     signatureStatus: 'valid',
     tcpConnections: [],
+    hasVisibleWindow: true,
   },
   {
     pid: 11044,
@@ -613,6 +619,7 @@ const INITIAL_PROCESSES: SeedProcess[] = [
     tcpConnections: [
       { localPort: 58012, remoteIp: '149.154.167.91', remotePort: 443, state: 'ESTABLISHED', isSuspiciousPort: false },
     ],
+    hasVisibleWindow: true,
   },
   {
     pid: 11520,
@@ -638,6 +645,7 @@ const INITIAL_PROCESSES: SeedProcess[] = [
     publisher: 'Проверенная подпись',
     signatureStatus: 'valid',
     tcpConnections: [],
+    hasVisibleWindow: true,
   },
   {
     pid: 12088,
@@ -1064,6 +1072,7 @@ class SystemSimulator {
         signatureStatus: s.signatureStatus,
         tcpConnections: s.tcpConnections,
         childCount: childCounts.get(s.pid) ?? 0,
+        hasVisibleWindow: Boolean(s.hasVisibleWindow),
       });
     });
 

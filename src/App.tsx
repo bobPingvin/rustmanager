@@ -5,9 +5,12 @@ import {
   DiskSnapshot,
   GpuHistoryPoint,
   GpuSnapshot,
+  MonitorOption,
+  NativeNotificationItem,
   NetworkDiagnostics,
   NetworkHistoryPoint,
   NetworkSnapshot,
+  NotificationSettings,
   PersistenceEntry,
   ProcessInfo,
   StartupTaskInput,
@@ -20,6 +23,7 @@ import {
 import {
   addStartupEntry,
   deletePersistenceEntry,
+  getAvailableMonitors,
   getDiskStats,
   getGpuStats,
   getNetworkDiagnostics,
@@ -32,9 +36,12 @@ import {
   getSystemStats,
   getTaskManagerStatus,
   hasKilledDemoThreats,
+  hideWindowToTray,
   isTauriRuntime,
+  isWindowMaximized,
   killProcessByPid,
   killProcessTreeByPid,
+  minimizeWindow,
   openFileLocation,
   openFileProperties,
   pickExecutable,
@@ -42,10 +49,15 @@ import {
   restoreDefaultTaskManager,
   restoreDemoProcesses,
   scanDirectoryUsage,
+  sendTestNotification,
   setAsDefaultTaskManager,
   setStartupEnabled,
   setWindowStyle as applyNativeWindowStyle,
+  startWindowDragging,
+  toggleMaximizeWindow,
+  updateNotificationSettings,
 } from './lib/systemBridge';
+import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { ProcessesView } from './components/ProcessesView';
 import { PerformanceView } from './components/PerformanceView';
@@ -58,9 +70,20 @@ import { ProcessInspector } from './components/ProcessInspector';
 import { ProcessContextMenu } from './components/ProcessContextMenu';
 import { SettingsModal } from './components/SettingsModal';
 import { ToastStack } from './components/ToastStack';
+import { ToastCardList } from './components/ToastOverlayApp';
 
 const HISTORY_LIMIT = 60;
 const PROCESS_HISTORY_LIMIT = 30;
+const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+  enabled: true,
+  networkOutage: true,
+  networkRecovery: true,
+  securityThreat: true,
+  resourceSpike: false,
+  quietMode: false,
+  monitorName: null,
+  durationSec: 7,
+};
 
 function toTelemetryPoint(s: SystemStats): TelemetryPoint {
   return {
@@ -116,6 +139,25 @@ export default function App() {
   const [taskManagerStatus, setTaskManagerStatus] = useState<TaskManagerStatus | null>(null);
   const [taskManagerLoading, setTaskManagerLoading] = useState<boolean>(false);
   const [taskManagerBusy, setTaskManagerBusy] = useState<boolean>(false);
+  const [notificationSettings, setNotificationSettings] = useState<NotificationSettings>(() => {
+    try {
+      const raw = window.localStorage.getItem('rm-notify-settings');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<NotificationSettings>;
+        return {
+          ...DEFAULT_NOTIFICATION_SETTINGS,
+          ...parsed,
+        };
+      }
+    } catch {
+      // ignore invalid stored config
+    }
+    return DEFAULT_NOTIFICATION_SETTINGS;
+  });
+  const [monitors, setMonitors] = useState<MonitorOption[]>([]);
+  const [monitorsLoading, setMonitorsLoading] = useState<boolean>(false);
+  const [webOverlayToasts, setWebOverlayToasts] = useState<NativeNotificationItem[]>([]);
+  const [isMaximized, setIsMaximized] = useState<boolean>(false);
 
   const toastSeqRef = useRef(1);
   const procHistoryRef = useRef<Map<number, number[]>>(new Map());
@@ -461,6 +503,33 @@ export default function App() {
     void applyNativeWindowStyle(windowStyle);
   }, [windowStyle, isTauri]);
 
+  // Persist and sync notification preferences with Rust overlay worker
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('rm-notify-settings', JSON.stringify(notificationSettings));
+    } catch {
+      // ignore storage errors
+    }
+    void updateNotificationSettings(notificationSettings);
+  }, [notificationSettings]);
+
+  // Browser-only fallback overlay preview when testing notifications outside Tauri
+  useEffect(() => {
+    if (isTauri) return;
+    const onWebToast = (ev: Event) => {
+      const detail = (ev as CustomEvent<NativeNotificationItem>).detail;
+      if (!detail) return;
+      const durationMs = notificationSettings.durationSec * 1000;
+      const item: NativeNotificationItem = { ...detail, durationMs };
+      setWebOverlayToasts((prev) => [item, ...prev].slice(0, 3));
+      window.setTimeout(() => {
+        setWebOverlayToasts((prev) => prev.filter((t) => t.id !== item.id));
+      }, durationMs);
+    };
+    window.addEventListener('rm-web-toast', onWebToast);
+    return () => window.removeEventListener('rm-web-toast', onWebToast);
+  }, [isTauri, notificationSettings.durationSec]);
+
   // Listen to native Tauri tray menu navigation events
   useEffect(() => {
     const validTabs: ActiveTab[] = [
@@ -732,18 +801,83 @@ export default function App() {
     }
   }, [pushToast]);
 
+  const refreshMonitors = useCallback(async () => {
+    setMonitorsLoading(true);
+    try {
+      const list = await getAvailableMonitors();
+      setMonitors(list);
+    } catch {
+      // Silent fallback
+    } finally {
+      setMonitorsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void getTaskManagerStatus()
       .then((next) => setTaskManagerStatus(next))
       .catch(() => {
         // Silent initial probe
       });
+    void refreshMonitors();
+    void isWindowMaximized().then(setIsMaximized);
+
+    const onMaxSync = (ev: Event) => {
+      const val = Boolean((ev as CustomEvent<boolean>).detail);
+      setIsMaximized(val);
+    };
+    window.addEventListener('rm-window-maximized', onMaxSync);
+    return () => window.removeEventListener('rm-window-maximized', onMaxSync);
+  }, [refreshMonitors]);
+
+  const handleStartDrag = useCallback(() => {
+    void startWindowDragging();
   }, []);
+
+  const handleMinimizeWindow = useCallback(() => {
+    void minimizeWindow();
+  }, []);
+
+  const handleToggleMaximize = useCallback(() => {
+    if (isTauri) {
+      void toggleMaximizeWindow().then(setIsMaximized);
+      return;
+    }
+    setIsMaximized((prev) => !prev);
+  }, [isTauri]);
+
+  const handleCloseWindow = useCallback(() => {
+    if (isTauri) {
+      void hideWindowToTray();
+      return;
+    }
+    pushToast(
+      'info',
+      'Сворачивание в системный трей',
+      'В desktop-версии на Windows крестик скрывает окно в трей без выгрузки мониторинга.'
+    );
+  }, [isTauri, pushToast]);
 
   const handleOpenSettings = useCallback(() => {
     setSettingsOpen(true);
     void refreshTaskManagerStatus();
-  }, [refreshTaskManagerStatus]);
+    void refreshMonitors();
+  }, [refreshTaskManagerStatus, refreshMonitors]);
+
+  const handleTestNotification = useCallback(
+    async (kind: 'outage' | 'recovery' | 'info') => {
+      try {
+        await sendTestNotification(kind);
+      } catch (err) {
+        pushToast(
+          'error',
+          'Не удалось показать тестовое уведомление',
+          err instanceof Error ? err.message : String(err)
+        );
+      }
+    },
+    [pushToast]
+  );
 
   const handleSetDefaultTaskManager = useCallback(async () => {
     setTaskManagerBusy(true);
@@ -789,11 +923,21 @@ export default function App() {
 
   if (!stats) {
     return (
-      <div className="h-screen w-screen bg-[#09090b] text-zinc-300 flex items-center justify-center p-6">
-        <div className="bg-[#111114] border border-zinc-800 rounded-md px-6 py-4 text-center max-w-sm">
-          <div className="text-sm font-medium text-zinc-100">Запуск Rust Manager...</div>
-          <div className="mt-1 text-xs font-mono text-zinc-500">
-            {errorMsg ? errorMsg : 'Инициализация сбора системной телеметрии'}
+      <div className="rm-shell h-screen w-screen bg-[#09090b] text-zinc-300 flex flex-col overflow-hidden">
+        <TitleBar
+          windowStyle={windowStyle}
+          isMaximized={isMaximized}
+          onStartDrag={handleStartDrag}
+          onMinimize={handleMinimizeWindow}
+          onToggleMaximize={handleToggleMaximize}
+          onClose={handleCloseWindow}
+        />
+        <div className="flex-1 flex items-center justify-center p-6">
+          <div className="bg-[#111114] border border-zinc-800 rounded-md px-6 py-4 text-center max-w-sm">
+            <div className="text-sm font-medium text-zinc-100">Запуск Rust Manager...</div>
+            <div className="mt-1 text-xs font-mono text-zinc-500">
+              {errorMsg ? errorMsg : 'Инициализация сбора системной телеметрии'}
+            </div>
           </div>
         </div>
       </div>
@@ -801,24 +945,34 @@ export default function App() {
   }
 
   return (
-    <div className="rm-shell h-screen w-screen bg-[#09090b] text-zinc-100 flex overflow-hidden">
-      <Sidebar
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        processCount={stats.processCount}
-        cpuTotal={stats.cpuTotal}
-        networkConnCount={network ? network.sockets.length : stats.networkConnCount}
-        threatCount={stats.threatCount}
-        warningCount={stats.warningCount}
-        isPaused={isPaused}
-        onTogglePause={() => setIsPaused((p) => !p)}
-        refreshMs={refreshMs}
-        onChangeRefreshMs={setRefreshMs}
-        onOpenSettings={handleOpenSettings}
-        isDefaultTaskManager={Boolean(taskManagerStatus?.isDefault)}
+    <div className="rm-shell h-screen w-screen bg-[#09090b] text-zinc-100 flex flex-col overflow-hidden">
+      <TitleBar
+        windowStyle={windowStyle}
+        isMaximized={isMaximized}
+        onStartDrag={handleStartDrag}
+        onMinimize={handleMinimizeWindow}
+        onToggleMaximize={handleToggleMaximize}
+        onClose={handleCloseWindow}
       />
 
-      <main className="@container flex-1 min-w-0 min-h-0 h-full flex flex-col bg-[#09090b] overflow-hidden">
+      <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden">
+        <Sidebar
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          processCount={stats.processCount}
+          cpuTotal={stats.cpuTotal}
+          networkConnCount={network ? network.sockets.length : stats.networkConnCount}
+          threatCount={stats.threatCount}
+          warningCount={stats.warningCount}
+          isPaused={isPaused}
+          onTogglePause={() => setIsPaused((p) => !p)}
+          refreshMs={refreshMs}
+          onChangeRefreshMs={setRefreshMs}
+          onOpenSettings={handleOpenSettings}
+          isDefaultTaskManager={Boolean(taskManagerStatus?.isDefault)}
+        />
+
+        <main className="@container flex-1 min-w-0 min-h-0 h-full flex flex-col bg-[#09090b] overflow-hidden">
         {activeTab === 'processes' && (
           <ProcessesView
             stats={stats}
@@ -917,18 +1071,19 @@ export default function App() {
             onCopyText={handleCopyText}
           />
         )}
-      </main>
+        </main>
 
-      <ProcessInspector
-        process={selectedProcess}
-        iconUrl={selectedProcess?.exePath ? iconMap[selectedProcess.exePath] : null}
-        cpuHistory={selectedCpuHistory}
-        onClose={() => setSelectedPid(null)}
-        onKillProcess={handleKillProcess}
-        onKillProcessTree={handleKillProcessTree}
-        onOpenLocation={handleOpenLocation}
-        onCopyPath={handleCopyPath}
-      />
+        <ProcessInspector
+          process={selectedProcess}
+          iconUrl={selectedProcess?.exePath ? iconMap[selectedProcess.exePath] : null}
+          cpuHistory={selectedCpuHistory}
+          onClose={() => setSelectedPid(null)}
+          onKillProcess={handleKillProcess}
+          onKillProcessTree={handleKillProcessTree}
+          onOpenLocation={handleOpenLocation}
+          onCopyPath={handleCopyPath}
+        />
+      </div>
 
       <ProcessContextMenu
         process={contextMenuProcess}
@@ -950,15 +1105,40 @@ export default function App() {
         status={taskManagerStatus}
         loading={taskManagerLoading}
         busy={taskManagerBusy}
+        notificationSettings={notificationSettings}
+        monitors={monitors}
+        monitorsLoading={monitorsLoading}
         onClose={() => setSettingsOpen(false)}
         onChangeWindowStyle={setWindowStyle}
         onChangeRefreshMs={setRefreshMs}
         onRefreshStatus={() => void refreshTaskManagerStatus()}
         onSetDefault={() => void handleSetDefaultTaskManager()}
         onRestoreDefault={() => void handleRestoreDefaultTaskManager()}
+        onChangeNotificationSettings={setNotificationSettings}
+        onRefreshMonitors={() => void refreshMonitors()}
+        onTestNotification={(kind) => void handleTestNotification(kind)}
       />
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
+
+      {!isTauri && webOverlayToasts.length > 0 && (
+        <div className="fixed bottom-4 right-4 z-[60] w-[404px] max-w-[calc(100vw-2rem)]">
+          <ToastCardList
+            items={webOverlayToasts}
+            windowStyle={windowStyle}
+            isWebPreview
+            onDismiss={(id) =>
+              setWebOverlayToasts((prev) => prev.filter((item) => item.id !== id))
+            }
+            onOpenTab={(tab, id) => {
+              setWebOverlayToasts((prev) => prev.filter((item) => item.id !== id));
+              if (tab) {
+                setActiveTab(tab);
+              }
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }

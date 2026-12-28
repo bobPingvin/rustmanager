@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,6 +52,7 @@ pub struct ProcessInfo {
     pub signature_status: SignatureStatus,
     pub tcp_connections: Vec<TcpConnectionInfo>,
     pub child_count: u32,
+    pub has_visible_window: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -350,4 +351,62 @@ pub struct TaskManagerStatus {
     pub is_default: bool,
     pub current_debugger: Option<String>,
     pub current_exe_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationSettings {
+    pub enabled: bool,
+    pub network_outage: bool,
+    pub network_recovery: bool,
+    pub security_threat: bool,
+    pub resource_spike: bool,
+    pub quiet_mode: bool,
+    pub monitor_name: Option<String>,
+    pub duration_sec: u32,
+}
+
+impl Default for NotificationSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            network_outage: true,
+            network_recovery: true,
+            security_threat: true,
+            resource_spike: false,
+            quiet_mode: false,
+            monitor_name: None,
+            duration_sec: 7,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitorOption {
+    pub name: String,
+    pub label: String,
+    pub width: u32,
+    pub height: u32,
+    pub is_primary: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeNotificationItem {
+    pub id: u64,
+    pub kind: String,
+    pub category: String,
+    pub title: String,
+    pub detail: String,
+    pub target_tab: Option<String>,
+    pub created_at_ms: u64,
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToastOverlaySnapshot {
+    pub window_style: String,
+    pub items: Vec<NativeNotificationItem>,
 }

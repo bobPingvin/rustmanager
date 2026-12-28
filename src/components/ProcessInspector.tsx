@@ -109,11 +109,11 @@ export function ProcessInspector({
     <>
       <div
         onClick={onClose}
-        className="fixed inset-0 z-20 bg-black/45 xl:hidden"
+        className="fixed inset-x-0 top-9 bottom-0 z-20 bg-black/45 xl:hidden"
         aria-hidden="true"
       />
       <aside
-        className="inspector-enter fixed inset-y-0 right-0 xl:static w-[360px] 2xl:w-[400px] max-w-[92vw] shrink-0 bg-[#111114] border-l border-zinc-800 flex flex-col h-full min-h-0 z-30 shadow-2xl shadow-black/70 xl:shadow-none"
+        className="inspector-enter fixed top-9 bottom-0 right-0 xl:static w-[350px] 2xl:w-[390px] max-w-full sm:max-w-[92vw] shrink-0 bg-[#111114] border-l border-zinc-800 flex flex-col xl:h-full min-h-0 overflow-hidden z-30 shadow-2xl shadow-black/70 xl:shadow-none"
         aria-label="Инспектор процесса"
       >
       {/* Inspector Header */}
@@ -156,7 +156,7 @@ export function ProcessInspector({
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-auto p-4 space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 space-y-4">
         {/* Security Verdict Card */}
         <div
           className={`rounded-md border p-3 ${
@@ -333,14 +333,14 @@ export function ProcessInspector({
 
         {/* Full Executable Path */}
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-zinc-400">Путь к файлу (.exe)</span>
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <span className="text-[11px] font-medium text-zinc-400 truncate">Путь к файлу (.exe)</span>
             <button
               type="button"
               onClick={handleCopy}
-              className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             >
-              {copied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+              {copied ? <Check size={12} className="text-emerald-400 shrink-0" /> : <Copy size={12} className="shrink-0" />}
               <span>{copied ? 'Скопировано' : 'Копировать путь'}</span>
             </button>
           </div>
@@ -359,7 +359,7 @@ export function ProcessInspector({
       </div>
 
       {/* Action Footer */}
-      <div className="p-4 border-t border-zinc-800 space-y-2 shrink-0 bg-[#111114]">
+      <div className="p-3.5 sm:p-4 border-t border-zinc-800 space-y-2 shrink-0 bg-[#111114]">
         {confirmCritical && (
           <div className="text-[11px] text-amber-300 bg-amber-950/35 border border-amber-900/60 rounded px-2.5 py-2">
             Это критический системный процесс. Завершение может вызвать сбой ОС. Нажмите ещё раз для подтверждения.
@@ -369,25 +369,25 @@ export function ProcessInspector({
           <button
             type="button"
             onClick={handleKillClick}
-            className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+            className={`min-w-0 overflow-hidden flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-md text-xs font-medium transition-colors cursor-pointer ${
               confirmCritical || isDanger
                 ? 'bg-red-600 hover:bg-red-500 text-white'
                 : 'bg-red-950/45 hover:bg-red-900/65 text-red-200 border border-red-900/70'
             }`}
           >
-            <OctagonX size={14} />
-            <span>{confirmCritical ? 'Подтвердить' : 'Завершить'}</span>
+            <OctagonX size={14} className="shrink-0" />
+            <span className="truncate">{confirmCritical ? 'Подтвердить' : 'Завершить'}</span>
           </button>
 
           {process.childCount > 0 && (
             <button
               type="button"
               onClick={handleKillTreeClick}
-              className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-red-900/70 hover:bg-red-700 text-red-100 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+              className="min-w-0 overflow-hidden flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-md bg-red-900/70 hover:bg-red-700 text-red-100 text-xs font-medium transition-colors cursor-pointer"
               title="Завершить процесс вместе со всеми дочерними процессами"
             >
-              <GitBranch size={13} />
-              <span>Убить дерево</span>
+              <GitBranch size={13} className="shrink-0" />
+              <span className="truncate">Убить дерево</span>
             </button>
           )}
         </div>
@@ -396,7 +396,7 @@ export function ProcessInspector({
           <button
             type="button"
             onClick={() => onOpenLocation(process)}
-            className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-md border border-zinc-700 bg-[#18181b] hover:bg-[#202024] text-[12px] font-medium text-zinc-200 transition-colors cursor-pointer whitespace-nowrap min-w-0"
+            className="min-w-0 overflow-hidden flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-md border border-zinc-700 bg-[#18181b] hover:bg-[#202024] text-[12px] font-medium text-zinc-200 transition-colors cursor-pointer"
           >
             <FolderOpen size={13} className="shrink-0" />
             <span className="truncate">В проводнике</span>
@@ -404,7 +404,7 @@ export function ProcessInspector({
           <button
             type="button"
             onClick={handleCopy}
-            className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-md border border-zinc-700 bg-[#18181b] hover:bg-[#202024] text-[12px] font-medium text-zinc-200 transition-colors cursor-pointer whitespace-nowrap min-w-0"
+            className="min-w-0 overflow-hidden flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-md border border-zinc-700 bg-[#18181b] hover:bg-[#202024] text-[12px] font-medium text-zinc-200 transition-colors cursor-pointer"
           >
             {copied ? (
               <Check size={13} className="text-emerald-400 shrink-0" />

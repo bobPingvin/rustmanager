@@ -48,33 +48,9 @@ export const Sidebar = memo(function Sidebar({
   return (
     <aside className="w-[56px] md:w-[208px] xl:w-[232px] shrink-0 bg-[#111114] border-r border-zinc-800 flex flex-col justify-between h-full min-h-0 select-none transition-[width] duration-150">
       <div className="flex flex-col flex-1 min-h-0">
-        {/* Brand Header */}
-        <div className="px-2 md:px-4 h-14 border-b border-zinc-800 flex items-center justify-center md:justify-start gap-2.5 shrink-0">
-          <div className="w-7 h-7 rounded-md bg-zinc-900 border border-zinc-700/80 flex items-center justify-center shrink-0">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M12 2.5L20 7V17L12 21.5L4 17V7L12 2.5Z"
-                stroke="#e4e4e7"
-                strokeWidth="1.75"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M8.5 12.5H10.5L12 8.5L13.5 15L14.8 12.5H16"
-                stroke="#38bdf8"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </div>
-          <span className="hidden md:inline font-semibold text-[15px] tracking-tight text-zinc-100 whitespace-nowrap truncate">
-            Rust Manager
-          </span>
-        </div>
-
         {/* Navigation Tabs */}
         <nav
-          className="flex-1 min-h-0 overflow-y-auto px-1.5 md:px-3 py-2.5 flex flex-col gap-1"
+          className="flex-1 min-h-0 overflow-y-auto px-1.5 md:px-3 pt-3 pb-2.5 flex flex-col gap-1"
           aria-label="Разделы"
         >
           <button

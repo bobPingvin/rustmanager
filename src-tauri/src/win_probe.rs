@@ -1,5 +1,5 @@
 use crate::models::{PersistenceEntry, SignatureStatus, TaskManagerStatus, TcpConnectionInfo};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 pub const SUSPICIOUS_MINER_PORTS: &[u16] = &[
@@ -141,7 +141,9 @@ mod win_impl {
     use std::mem::{size_of, zeroed};
     use std::os::windows::ffi::OsStrExt;
     use std::ptr::{null, null_mut};
-    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE, NO_ERROR};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, HWND, INVALID_HANDLE_VALUE, LPARAM, NO_ERROR,
+    };
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         GetExtendedTcpTable, MIB_TCPROW_OWNER_PID, MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_ALL,
     };
@@ -336,6 +338,60 @@ mod win_impl {
             CloseHandle(snap);
         }
         map
+    }
+
+    unsafe extern "system" fn enum_visible_windows_proc(hwnd: HWND, lparam: LPARAM) -> i32 {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetClassNameW, GetWindow, GetWindowLongW, GetWindowTextLengthW,
+            GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE, GW_OWNER, WS_EX_TOOLWINDOW,
+        };
+
+        if IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        if !GetWindow(hwnd, GW_OWNER).is_null() {
+            return 1;
+        }
+        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if (ex_style & WS_EX_TOOLWINDOW) != 0 {
+            return 1;
+        }
+        if GetWindowTextLengthW(hwnd) <= 0 {
+            return 1;
+        }
+
+        let mut cls_buf = [0u16; 36];
+        let cls_len = GetClassNameW(hwnd, cls_buf.as_mut_ptr(), cls_buf.len() as i32);
+        if cls_len > 0 {
+            let cls = String::from_utf16_lossy(&cls_buf[..cls_len as usize]);
+            if cls == "Progman"
+                || cls == "WorkerW"
+                || cls == "Shell_TrayWnd"
+                || cls == "Windows.UI.Core.CoreWindow"
+            {
+                return 1;
+            }
+        }
+
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid != 0 && lparam != 0 {
+            let set = &mut *(lparam as *mut HashSet<u32>);
+            set.insert(pid);
+        }
+        1
+    }
+
+    pub fn get_visible_window_pids() -> HashSet<u32> {
+        use windows_sys::Win32::UI::WindowsAndMessaging::EnumWindows;
+        let mut pids: HashSet<u32> = HashSet::with_capacity(64);
+        unsafe {
+            let _ = EnumWindows(
+                Some(enum_visible_windows_proc),
+                &mut pids as *mut HashSet<u32> as LPARAM,
+            );
+        }
+        pids
     }
 
     fn tcp_state_name(state: u32) -> &'static str {
@@ -1458,6 +1514,17 @@ pub fn get_thread_counts() -> HashMap<u32, u32> {
     #[cfg(not(target_os = "windows"))]
     {
         HashMap::new()
+    }
+}
+
+pub fn get_visible_window_pids() -> HashSet<u32> {
+    #[cfg(target_os = "windows")]
+    {
+        win_impl::get_visible_window_pids()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        HashSet::new()
     }
 }
 

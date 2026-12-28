@@ -4,6 +4,7 @@ mod gpu_probe;
 mod icon_probe;
 mod models;
 mod net_diag;
+mod notify;
 mod win_probe;
 
 use analyzer::{analyze_persistence, analyze_static, combine_threat_signals, StaticAnalysis, CRITICAL_SYSTEM_NAMES};
@@ -14,11 +15,13 @@ use disk_probe::{
 use gpu_probe::collect_gpu_snapshot;
 use icon_probe::extract_icon_data_url;
 use models::{
-    DiskScanResult, DiskSnapshot, GpuSnapshot, NetworkDiagnostics, NetworkInterfaceStat,
-    NetworkSnapshot, NetworkSocket, PersistenceEntry, ProcessInfo, ProcessNetworkSummary,
-    SignatureStatus, SystemStats, TaskManagerStatus, ThreatLevel,
+    DiskScanResult, DiskSnapshot, GpuSnapshot, MonitorOption, NetworkDiagnostics,
+    NetworkInterfaceStat, NetworkSnapshot, NetworkSocket, NotificationSettings, PersistenceEntry,
+    ProcessInfo, ProcessNetworkSummary, SignatureStatus, SystemStats, TaskManagerStatus,
+    ThreatLevel, ToastOverlaySnapshot,
 };
 use net_diag::{collect_network_diagnostics, NetworkDiagState};
+use notify::NotificationCenter;
 use std::collections::{HashMap, HashSet, VecDeque};
 #[cfg(not(target_os = "windows"))]
 use std::process::Command;
@@ -30,9 +33,10 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{Manager, State, WindowEvent};
 use win_probe::{
     add_startup_entry_raw, delete_persistence_raw, get_all_sockets_raw,
-    get_task_manager_status_raw, get_tcp_connections_by_pid, get_thread_counts, is_elevated,
-    restore_default_task_manager_raw, scan_persistence_raw, set_default_task_manager_raw,
-    set_startup_enabled_raw, verify_authenticode_native, CachedSignature,
+    get_task_manager_status_raw, get_tcp_connections_by_pid, get_thread_counts,
+    get_visible_window_pids, is_elevated, restore_default_task_manager_raw, scan_persistence_raw,
+    set_default_task_manager_raw, set_startup_enabled_raw, verify_authenticode_native,
+    CachedSignature,
 };
 
 struct CachedStaticKey {
@@ -54,6 +58,7 @@ pub struct AppState {
     static_cache: Arc<Mutex<HashMap<u32, CachedStaticKey>>>,
     icon_cache: Arc<Mutex<HashMap<String, Option<String>>>>,
     net_diag: Arc<Mutex<NetworkDiagState>>,
+    notify_center: Arc<Mutex<NotificationCenter>>,
     os_name: String,
     host_name: String,
     is_elevated: bool,
@@ -150,13 +155,14 @@ fn spawn_signature_worker(
 }
 
 #[tauri::command]
-async fn get_system_stats(state: State<'_, AppState>) -> Result<SystemStats, String> {
+async fn get_system_stats(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<SystemStats, String> {
     let sys_arc = Arc::clone(&state.sys);
     let last_refresh_arc = Arc::clone(&state.last_refresh);
     let sig_cache_arc = Arc::clone(&state.sig_cache);
     let sig_queue_arc = Arc::clone(&state.sig_queue);
     let sig_queued_arc = Arc::clone(&state.sig_queued);
     let static_cache_arc = Arc::clone(&state.static_cache);
+    let notify_arc = Arc::clone(&state.notify_center);
     let os_name = state.os_name.clone();
     let host_name = state.host_name.clone();
     let elevated = state.is_elevated;
@@ -193,6 +199,7 @@ async fn get_system_stats(state: State<'_, AppState>) -> Result<SystemStats, Str
 
         let thread_counts = get_thread_counts();
         let tcp_by_pid = get_tcp_connections_by_pid();
+        let visible_window_pids = get_visible_window_pids();
 
         // Снимок кэша подписей без долгих блокировок: НИКАКИХ вызовов WinVerifyTrust/fs::metadata на тике
         let sig_snapshot: HashMap<String, SignatureStatus> = sig_cache_arc
@@ -354,6 +361,7 @@ async fn get_system_stats(state: State<'_, AppState>) -> Result<SystemStats, Str
                 signature_status: sig_status,
                 tcp_connections,
                 child_count,
+                has_visible_window: visible_window_pids.contains(&pid_u32),
             });
         }
 
@@ -371,6 +379,15 @@ async fn get_system_stats(state: State<'_, AppState>) -> Result<SystemStats, Str
                 }
             }
         }
+
+        notify::evaluate_system_alerts(
+            &app,
+            &notify_arc,
+            &processes,
+            cpu_total,
+            ram_percent,
+            self_pid,
+        );
 
         let process_count = processes.len();
         let thread_count = processes.iter().map(|p| p.threads).sum::<u32>();
@@ -611,7 +628,13 @@ fn open_file_location_blocking(path: &str) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn open_file_properties(path: String) -> Result<String, String> {
+async fn open_file_properties(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || open_file_properties_blocking(&path))
+        .await
+        .map_err(|e| format!("Ошибка открытия свойств: {}", e))?
+}
+
+fn open_file_properties_blocking(path: &str) -> Result<String, String> {
     let cleaned = path.trim().trim_matches('"');
     if cleaned.is_empty() {
         return Err("Путь к файлу недоступен".to_string());
@@ -762,7 +785,22 @@ async fn restore_default_task_manager() -> Result<TaskManagerStatus, String> {
 }
 
 #[tauri::command]
-fn set_window_style(window: tauri::WebviewWindow, style: String) -> Result<(), String> {
+async fn set_window_style(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+    style: String,
+) -> Result<(), String> {
+    if let Ok(mut guard) = state.notify_center.lock() {
+        // Сохраняем выбранный стиль, чтобы уведомления поверх окон оформлялись в том же стиле
+        let normalized = if style == "liquid-glass" || style == "hyper-glass" {
+            "liquid-glass"
+        } else {
+            "obsidian"
+        };
+        guard.set_window_style(normalized.to_string());
+    }
+
     #[cfg(target_os = "windows")]
     {
         let hwnd = window
@@ -793,6 +831,185 @@ fn set_window_style(window: tauri::WebviewWindow, style: String) -> Result<(), S
         let _ = (window, style);
     }
 
+    if app.get_webview_window("toast").is_some() {
+        let notify_arc = Arc::clone(&state.notify_center);
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            notify::sync_toast_overlay(&app, &notify_arc);
+        })
+        .await;
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+async fn window_start_dragging(window: tauri::WebviewWindow) -> Result<(), String> {
+    window
+        .start_dragging()
+        .map_err(|e| format!("Не удалось переместить окно: {}", e))
+}
+
+#[tauri::command]
+async fn window_minimize(window: tauri::WebviewWindow) -> Result<(), String> {
+    window
+        .minimize()
+        .map_err(|e| format!("Не удалось свернуть окно: {}", e))
+}
+
+#[tauri::command]
+async fn window_toggle_maximize(window: tauri::WebviewWindow) -> Result<bool, String> {
+    let currently_max = window.is_maximized().unwrap_or(false);
+    if currently_max {
+        window
+            .unmaximize()
+            .map_err(|e| format!("Не удалось восстановить размер окна: {}", e))?;
+        Ok(false)
+    } else {
+        window
+            .maximize()
+            .map_err(|e| format!("Не удалось развернуть окно: {}", e))?;
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+async fn window_is_maximized(window: tauri::WebviewWindow) -> bool {
+    window.is_maximized().unwrap_or(false)
+}
+
+#[tauri::command]
+async fn window_hide_to_tray(window: tauri::WebviewWindow) -> Result<(), String> {
+    window
+        .hide()
+        .map_err(|e| format!("Не удалось скрыть окно в трей: {}", e))
+}
+
+#[tauri::command]
+async fn get_available_monitors(app: tauri::AppHandle) -> Vec<MonitorOption> {
+    tauri::async_runtime::spawn_blocking(move || notify::list_monitors_info(&app))
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn update_notification_settings(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    settings: NotificationSettings,
+) -> Result<(), String> {
+    let should_sync = {
+        let mut guard = state
+            .notify_center
+            .lock()
+            .map_err(|_| "Не удалось обновить настройки уведомлений".to_string())?;
+        guard.update_settings(settings)
+    };
+    if should_sync || app.get_webview_window("toast").is_some() {
+        let notify_arc = Arc::clone(&state.notify_center);
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            notify::sync_toast_overlay(&app, &notify_arc);
+        })
+        .await;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn send_test_notification(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    kind: Option<String>,
+) -> Result<(), String> {
+    {
+        let mut guard = state
+            .notify_center
+            .lock()
+            .map_err(|_| "Не удалось отправить тестовое уведомление".to_string())?;
+        match kind.as_deref() {
+            Some("outage") => {
+                guard.push(
+                    "danger",
+                    "Сеть",
+                    "Пропал интернет: Роутер не отвечает".to_string(),
+                    "Проверка: локальный шлюз 192.168.1.1 перестал отвечать (пример уведомления)".to_string(),
+                    Some("network"),
+                );
+            }
+            Some("recovery") => {
+                guard.push(
+                    "success",
+                    "Сеть",
+                    "Интернет восстановлен".to_string(),
+                    "Соединение снова стабильно · простой 34 сек (пример уведомления)".to_string(),
+                    Some("network"),
+                );
+            }
+            _ => {
+                guard.push(
+                    "info",
+                    "Уведомления",
+                    "Уведомления Rust Manager настроены".to_string(),
+                    "Отображается поверх всех окон и игр на выбранном экране в стиле приложения.".to_string(),
+                    Some("network"),
+                );
+            }
+        }
+    }
+    // Создание и показ WebView2-окна обязательно выполняем асинхронно вне синхронного IPC,
+    // иначе на Windows происходит взаимная блокировка цикла сообщений WebView2.
+    let notify_arc = Arc::clone(&state.notify_center);
+    tauri::async_runtime::spawn_blocking(move || {
+        notify::sync_toast_overlay(&app, &notify_arc);
+    })
+    .await
+    .map_err(|e| format!("Ошибка показа уведомления: {}", e))?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn get_toast_overlay(state: State<'_, AppState>) -> Result<ToastOverlaySnapshot, String> {
+    let mut guard = state
+        .notify_center
+        .lock()
+        .map_err(|_| "Не удалось прочитать очередь уведомлений".to_string())?;
+    Ok(guard.snapshot())
+}
+
+#[tauri::command]
+async fn dismiss_toast_notification(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: u64,
+) -> Result<(), String> {
+    if let Ok(mut guard) = state.notify_center.lock() {
+        guard.dismiss(id);
+    }
+    let notify_arc = Arc::clone(&state.notify_center);
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        notify::sync_toast_overlay(&app, &notify_arc);
+    })
+    .await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn open_main_from_toast(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    tab: Option<String>,
+    dismiss_id: Option<u64>,
+) -> Result<(), String> {
+    let notify_arc = Arc::clone(&state.notify_center);
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        if let Some(id) = dismiss_id {
+            if let Ok(mut guard) = notify_arc.lock() {
+                guard.dismiss(id);
+            }
+            notify::sync_toast_overlay(&app, &notify_arc);
+        }
+        show_and_navigate(&app, tab.as_deref());
+    })
+    .await;
     Ok(())
 }
 
@@ -1141,19 +1358,29 @@ pub fn run() {
     sys.refresh_memory();
 
     let now = Instant::now();
+    let sys_arc = Arc::new(Mutex::new(sys));
     let sig_cache = Arc::new(Mutex::new(HashMap::new()));
     let sig_queue = Arc::new(Mutex::new(VecDeque::new()));
     let sig_queued = Arc::new(Mutex::new(HashSet::new()));
+    let net_diag_arc = Arc::new(Mutex::new(NetworkDiagState::new()));
+    let notify_center_arc = Arc::new(Mutex::new(NotificationCenter::new()));
+    let self_pid = std::process::id();
+
     spawn_signature_worker(
         Arc::clone(&sig_cache),
         Arc::clone(&sig_queue),
         Arc::clone(&sig_queued),
     );
 
+    let bg_sys = Arc::clone(&sys_arc);
+    let bg_sig = Arc::clone(&sig_cache);
+    let bg_net = Arc::clone(&net_diag_arc);
+    let bg_notify = Arc::clone(&notify_center_arc);
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(AppState {
-            sys: Arc::new(Mutex::new(sys)),
+            sys: sys_arc,
             networks: Arc::new(Mutex::new(Networks::new_with_refreshed_list())),
             last_refresh: Arc::new(Mutex::new(now)),
             last_net_refresh: Arc::new(Mutex::new(now)),
@@ -1162,17 +1389,27 @@ pub fn run() {
             sig_queued,
             static_cache: Arc::new(Mutex::new(HashMap::new())),
             icon_cache: Arc::new(Mutex::new(HashMap::new())),
-            net_diag: Arc::new(Mutex::new(NetworkDiagState::new())),
+            net_diag: net_diag_arc,
+            notify_center: notify_center_arc,
             os_name: System::long_os_version().unwrap_or_else(|| "Windows".to_string()),
             host_name: System::host_name().unwrap_or_else(|| "WORKSTATION".to_string()),
             is_elevated: is_elevated(),
-            self_pid: std::process::id(),
+            self_pid,
         })
         .setup(move |app| {
             let app_handle = app.handle().clone();
             win_probe::spawn_show_listener(show_event_handle, move || {
                 show_and_navigate(&app_handle, None);
             });
+
+            notify::spawn_notification_worker(
+                app.handle().clone(),
+                bg_notify,
+                bg_net,
+                bg_sys,
+                bg_sig,
+                self_pid,
+            );
 
             let show_item =
                 MenuItem::with_id(app, "show", "Открыть Rust Manager", true, None::<&str>)?;
@@ -1222,9 +1459,14 @@ pub fn run() {
                     "tab_startup" => show_and_navigate(app, Some("startup")),
                     "quit" => {
                         #[cfg(target_os = "windows")]
-                        if let Some(win) = app.get_webview_window("main") {
-                            if let Ok(hwnd) = win.hwnd() {
-                                rf_glass::detach(hwnd.0 as isize);
+                        {
+                            if let Some(win) = app.get_webview_window("main") {
+                                if let Ok(hwnd) = win.hwnd() {
+                                    rf_glass::detach(hwnd.0 as isize);
+                                }
+                            }
+                            if let Some(toast_win) = app.get_webview_window("toast") {
+                                notify::detach_toast_glass(&toast_win);
                             }
                         }
                         app.exit(0);
@@ -1249,11 +1491,33 @@ pub fn run() {
 
             Ok(())
         })
-        .on_window_event(|window, event| {
-            // При нажатии «Закрыть» сворачиваем окно в трей вместо завершения программы
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+        .on_window_event({
+            let last_maximized = std::sync::atomic::AtomicBool::new(false);
+            move |window, event| {
+                // При нажатии «Закрыть» сворачиваем главное окно в трей, а окно уведомлений просто скрываем
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    if window.label() == "toast" {
+                        if let Some(toast_win) = window.app_handle().get_webview_window("toast") {
+                            notify::detach_toast_glass(&toast_win);
+                        }
+                    }
+                    let _ = window.hide();
+                } else if let WindowEvent::Resized(_) = event {
+                    if window.label() == "main" {
+                        if let Some(main_win) = window.app_handle().get_webview_window("main") {
+                            let is_max = main_win.is_maximized().unwrap_or(false);
+                            let prev = last_maximized
+                                .swap(is_max, std::sync::atomic::Ordering::Relaxed);
+                            if prev != is_max {
+                                let _ = main_win.eval(&format!(
+                                    "window.dispatchEvent(new CustomEvent('rm-window-maximized', {{ detail: {} }}));",
+                                    is_max
+                                ));
+                            }
+                        }
+                    }
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -1277,7 +1541,18 @@ pub fn run() {
             get_task_manager_status,
             set_default_task_manager,
             restore_default_task_manager,
-            set_window_style
+            set_window_style,
+            window_start_dragging,
+            window_minimize,
+            window_toggle_maximize,
+            window_is_maximized,
+            window_hide_to_tray,
+            get_available_monitors,
+            update_notification_settings,
+            send_test_notification,
+            get_toast_overlay,
+            dismiss_toast_notification,
+            open_main_from_toast
         ])
         .run(tauri::generate_context!())
         .expect("Ошибка запуска Rust Manager");

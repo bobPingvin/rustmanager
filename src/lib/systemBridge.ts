@@ -1,15 +1,20 @@
 import {
+  ActiveTab,
   DiskScanResult,
   DiskSnapshot,
   GpuHistoryPoint,
   GpuSnapshot,
+  MonitorOption,
+  NativeNotificationItem,
   NetworkDiagnostics,
   NetworkHistoryPoint,
   NetworkSnapshot,
+  NotificationSettings,
   PersistenceEntry,
   StartupTaskInput,
   SystemStats,
   TaskManagerStatus,
+  ToastOverlaySnapshot,
   WindowStyle,
 } from '../types/system';
 import { simulator } from './simulator';
@@ -320,3 +325,167 @@ export async function restoreDefaultTaskManager(): Promise<TaskManagerStatus> {
   }
   return getDemoTaskManagerStatus();
 }
+
+export async function getAvailableMonitors(): Promise<MonitorOption[]> {
+  if (isTauriRuntime()) {
+    try {
+      return await tauriInvoke<MonitorOption[]>('get_available_monitors');
+    } catch {
+      return [];
+    }
+  }
+  return [
+    {
+      name: '\\\\.\\DISPLAY1',
+      label: 'Экран 1 · 1920×1080 (Основной)',
+      width: 1920,
+      height: 1080,
+      isPrimary: true,
+    },
+    {
+      name: '\\\\.\\DISPLAY2',
+      label: 'Экран 2 · 2560×1440',
+      width: 2560,
+      height: 1440,
+      isPrimary: false,
+    },
+  ];
+}
+
+export async function updateNotificationSettings(
+  settings: NotificationSettings
+): Promise<void> {
+  if (isTauriRuntime()) {
+    try {
+      await tauriInvoke<void>('update_notification_settings', { settings });
+    } catch {
+      // ignore if backend not ready
+    }
+  }
+}
+
+export async function sendTestNotification(
+  kind: 'outage' | 'recovery' | 'info' = 'info'
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await tauriInvoke<void>('send_test_notification', { kind });
+    return;
+  }
+  const sample: NativeNotificationItem =
+    kind === 'outage'
+      ? {
+          id: Date.now(),
+          kind: 'danger',
+          category: 'Сеть',
+          title: 'Пропал интернет: Роутер не отвечает',
+          detail: 'Проверка: локальный шлюз 192.168.1.1 перестал отвечать (пример уведомления)',
+          targetTab: 'network',
+          createdAtMs: Date.now(),
+          durationMs: 7000,
+        }
+      : kind === 'recovery'
+        ? {
+            id: Date.now(),
+            kind: 'success',
+            category: 'Сеть',
+            title: 'Интернет восстановлен',
+            detail: 'Соединение снова стабильно · простой 34 сек (пример уведомления)',
+            targetTab: 'network',
+            createdAtMs: Date.now(),
+            durationMs: 7000,
+          }
+        : {
+            id: Date.now(),
+            kind: 'info',
+            category: 'Уведомления',
+            title: 'Уведомления Rust Manager настроены',
+            detail: 'Отображается поверх всех окон на выбранном экране в стиле приложения.',
+            targetTab: 'network',
+            createdAtMs: Date.now(),
+            durationMs: 7000,
+          };
+  window.dispatchEvent(new CustomEvent('rm-web-toast', { detail: sample }));
+}
+
+export async function getToastOverlay(): Promise<ToastOverlaySnapshot> {
+  if (isTauriRuntime()) {
+    return tauriInvoke<ToastOverlaySnapshot>('get_toast_overlay');
+  }
+  return { windowStyle: 'obsidian', items: [] };
+}
+
+export async function dismissToastNotification(id: number): Promise<void> {
+  if (isTauriRuntime()) {
+    try {
+      await tauriInvoke<void>('dismiss_toast_notification', { id });
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function openMainFromToast(
+  tab: ActiveTab | null,
+  dismissId: number | null
+): Promise<void> {
+  if (isTauriRuntime()) {
+    try {
+      await tauriInvoke<void>('open_main_from_toast', { tab, dismissId });
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function startWindowDragging(): Promise<void> {
+  if (isTauriRuntime()) {
+    try {
+      await tauriInvoke<void>('window_start_dragging');
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function minimizeWindow(): Promise<void> {
+  if (isTauriRuntime()) {
+    try {
+      await tauriInvoke<void>('window_minimize');
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function toggleMaximizeWindow(): Promise<boolean> {
+  if (isTauriRuntime()) {
+    try {
+      return await tauriInvoke<boolean>('window_toggle_maximize');
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export async function isWindowMaximized(): Promise<boolean> {
+  if (isTauriRuntime()) {
+    try {
+      return await tauriInvoke<boolean>('window_is_maximized');
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export async function hideWindowToTray(): Promise<void> {
+  if (isTauriRuntime()) {
+    try {
+      await tauriInvoke<void>('window_hide_to_tray');
+    } catch {
+      // ignore
+    }
+  }
+}
+

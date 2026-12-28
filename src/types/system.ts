@@ -32,6 +32,7 @@ export interface ProcessInfo {
   signatureStatus: SignatureStatus;
   tcpConnections: TcpConnectionInfo[];
   childCount: number;
+  hasVisibleWindow?: boolean;
 }
 
 export interface PersistenceEntry {
@@ -341,4 +342,39 @@ export interface ToastMessage {
   kind: 'success' | 'warning' | 'error' | 'info';
   title: string;
   detail?: string;
+}
+
+export interface NotificationSettings {
+  enabled: boolean;
+  networkOutage: boolean;
+  networkRecovery: boolean;
+  securityThreat: boolean;
+  resourceSpike: boolean;
+  quietMode: boolean;
+  monitorName: string | null;
+  durationSec: 5 | 7 | 10;
+}
+
+export interface MonitorOption {
+  name: string;
+  label: string;
+  width: number;
+  height: number;
+  isPrimary: boolean;
+}
+
+export interface NativeNotificationItem {
+  id: number;
+  kind: 'danger' | 'success' | 'warning' | 'info';
+  category: string;
+  title: string;
+  detail: string;
+  targetTab: ActiveTab | null;
+  createdAtMs: number;
+  durationMs: number;
+}
+
+export interface ToastOverlaySnapshot {
+  windowStyle: WindowStyle;
+  items: NativeNotificationItem[];
 }

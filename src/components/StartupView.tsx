@@ -460,11 +460,11 @@ export function StartupView({
       {/* Properties Modal */}
       {activeDetails && (
         <div
-          className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+          className="fixed inset-x-0 top-9 bottom-0 z-50 bg-black/65 flex items-center justify-center p-3 sm:p-4"
           onClick={() => setSelectedEntry(null)}
         >
           <div
-            className="w-full max-w-lg max-h-[90vh] flex flex-col bg-[#111114] border border-zinc-700/80 rounded-md shadow-2xl overflow-hidden inspector-enter"
+            className="w-full max-w-lg max-h-full flex flex-col bg-[#111114] border border-zinc-700/80 rounded-md shadow-2xl overflow-hidden inspector-enter"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between gap-2 bg-[#141418] shrink-0">
@@ -603,13 +603,13 @@ export function StartupView({
       {/* Add Startup Task Modal */}
       {showAddModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+          className="fixed inset-x-0 top-9 bottom-0 z-50 bg-black/65 flex items-center justify-center p-3 sm:p-4"
           onClick={() => setShowAddModal(false)}
         >
           <form
             onSubmit={(e) => void handleSubmitTask(e)}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-[90vh] flex flex-col bg-[#111114] border border-zinc-700/80 rounded-md shadow-2xl overflow-hidden inspector-enter"
+            className="w-full max-w-md max-h-full flex flex-col bg-[#111114] border border-zinc-700/80 rounded-md shadow-2xl overflow-hidden inspector-enter"
           >
             <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between bg-[#141418] shrink-0">
               <h2 className="text-sm font-semibold text-zinc-100">
