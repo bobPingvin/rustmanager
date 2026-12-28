@@ -7,7 +7,7 @@
 Контроль процессов с иконками, анализ диска, TCP/UDP-сокеты, GPU-телеметрия, проверка цифровых подписей, полноценная автозагрузка и замена стандартного `Taskmgr.exe` в один клик.
 
 <p>
-  <img src="https://img.shields.io/badge/version-0.2.6-38bdf8?style=flat-square" alt="Version 0.2.6" />
+  <img src="https://img.shields.io/badge/version-0.2.7-38bdf8?style=flat-square" alt="Version 0.2.7" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D4?style=flat-square" alt="Platform Windows 10/11" />
   <img src="https://img.shields.io/badge/backend-Rust%20%2B%20Tauri%20v2-orange?style=flat-square" alt="Rust + Tauri v2" />
   <img src="https://img.shields.io/badge/frontend-React%2019%20%2B%20TypeScript-61dafb?style=flat-square" alt="React 19 + TypeScript" />
